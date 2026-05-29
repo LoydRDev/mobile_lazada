@@ -1,15 +1,21 @@
 package com.example.mobile_lazada_ph
 
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.Button
 import android.widget.TextView
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.bottomnavigation.BottomNavigationView
 
@@ -18,10 +24,37 @@ class MainActivity : AppCompatActivity() {
     internal lateinit var container: FrameLayout
     internal lateinit var bottomNav: BottomNavigationView
     internal val cartItems = mutableListOf<CartItem>()
+    internal val selectedCartProductIds = mutableSetOf<String>()
     internal var currentSeller: SellerProfile? = null
+    internal var sellerCenterDirectMode = false
     internal var checkoutPaymentMethod = "cash_on_delivery"
     internal var checkoutVoucherCode = ""
     internal var checkoutShippingOption = "standard"
+    internal val activeStoreListeners = mutableListOf<() -> Unit>()
+    private var currentBackAction: (() -> Unit)? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var pendingProfileImageSelection: ((Uri) -> Unit)? = null
+    private var pendingProductImageSelection: ((List<Uri>) -> Unit)? = null
+    private val profileImagePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching {
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            pendingProfileImageSelection?.invoke(uri)
+        }
+        pendingProfileImageSelection = null
+    }
+    private val productImagePicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        uris.forEach { uri ->
+            runCatching {
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        }
+        if (uris.isNotEmpty()) {
+            pendingProductImageSelection?.invoke(uris)
+        }
+        pendingProductImageSelection = null
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -43,7 +76,14 @@ class MainActivity : AppCompatActivity() {
             true
         }
 
-        showLogin()
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                handleSystemBack()
+            }
+        })
+
+        showLoading()
+        mainHandler.postDelayed({ showLogin() }, 900)
     }
 
     internal fun showCurrentShopTab() {
@@ -63,6 +103,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     internal fun enterShop() {
+        sellerCenterDirectMode = false
+        showLoading("Syncing your cart...")
         store.loadCart { items ->
             cartItems.clear()
             cartItems.addAll(items)
@@ -72,22 +114,68 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    internal fun pickProfileImage(onSelected: (Uri) -> Unit) {
+        pendingProfileImageSelection = onSelected
+        profileImagePicker.launch(arrayOf("image/*"))
+    }
+
+    internal fun pickProductImages(onSelected: (List<Uri>) -> Unit) {
+        pendingProductImageSelection = onSelected
+        productImagePicker.launch(arrayOf("image/*"))
+    }
+
     internal fun showLayout(
         layoutRes: Int,
         showBottomNavigation: Boolean = true,
         title: String? = null,
-        onBack: (() -> Unit)? = null
+        onBack: (() -> Unit)? = null,
+        showBackButton: Boolean = onBack != null
     ): View {
+        currentBackAction = onBack
+        activeStoreListeners.forEach { it.invoke() }
+        activeStoreListeners.clear()
         bottomNav.visibility = if (showBottomNavigation) View.VISIBLE else View.GONE
         val view = layoutInflater.inflate(layoutRes, container, false)
         container.removeAllViews()
         container.addView(view)
 
         title?.let { view.findViewById<TextView?>(R.id.header_title)?.text = it }
-        view.findViewById<View?>(R.id.nav_back)?.setOnClickListener {
-            onBack?.invoke() ?: returnToAccount()
+        view.findViewById<View?>(R.id.nav_back)?.apply {
+            visibility = if (showBackButton) View.VISIBLE else View.GONE
+            setOnClickListener {
+                onBack?.invoke()
+            }
         }
         return view
+    }
+
+    private fun handleSystemBack() {
+        currentBackAction?.invoke() ?: run {
+            if (bottomNav.visibility == View.VISIBLE && bottomNav.selectedItemId != R.id.nav_home) {
+                bottomNav.selectedItemId = R.id.nav_home
+            } else {
+                moveTaskToBack(true)
+            }
+        }
+    }
+
+    internal fun showLoading(message: String = "Loading your shopping experience..."): View {
+        currentBackAction = null
+        activeStoreListeners.forEach { it.invoke() }
+        activeStoreListeners.clear()
+        bottomNav.visibility = View.GONE
+        val view = layoutInflater.inflate(R.layout.screen_loading, container, false)
+        container.removeAllViews()
+        container.addView(view)
+        view.findViewById<TextView?>(R.id.loading_message)?.text = message
+        return view
+    }
+
+    override fun onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null)
+        activeStoreListeners.forEach { it.invoke() }
+        activeStoreListeners.clear()
+        super.onDestroy()
     }
 
     // ── Shared UI helpers ────────────────────────────────────────────────────
@@ -125,7 +213,11 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.WHITE)
             background = GradientDrawable().apply {
                 cornerRadius = dp(8).toFloat()
-                setColors(intArrayOf(Color.rgb(242, 138, 75), color))
+                if (color == Color.rgb(40, 119, 240)) {
+                    setColors(intArrayOf(Color.rgb(45, 71, 120), Color.rgb(40, 119, 240)))
+                } else {
+                    setColors(intArrayOf(Color.rgb(242, 138, 75), color))
+                }
                 setOrientation(GradientDrawable.Orientation.LEFT_RIGHT)
             }
             setOnClickListener { onClick() }

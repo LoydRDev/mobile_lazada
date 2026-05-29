@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/bg_seller_shell"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
+        <include layout="@layout/view_header_settings" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingStart="24dp"
+            android:paddingTop="22dp"
+            android:paddingEnd="24dp"
+            android:text="Create Seller Shop"
+            android:textColor="@color/lazada_blue"
+            android:textSize="28sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingStart="24dp"
+            android:paddingTop="6dp"
+            android:paddingEnd="24dp"
+            android:text="Use a seller login separate from the buyer account screen."
+            android:textColor="@color/text_medium"
+            android:textSize="14sp" />
+
+        <EditText
+            android:id="@+id/seller_account_name"
+            style="@style/AddressField"
+            android:hint="Owner full name" />
+
+        <EditText
+            android:id="@+id/seller_account_email"
+            style="@style/AddressField"
+            android:hint="Seller email"
+            android:inputType="textEmailAddress" />
+
+        <EditText
+            android:id="@+id/seller_account_phone"
+            style="@style/AddressField"
+            android:hint="Owner phone"
+            android:inputType="phone" />
+
+        <EditText
+            android:id="@+id/seller_account_password"
+            style="@style/AddressField"
+            android:hint="Password"
+            android:inputType="textPassword" />
+
+        <EditText
+            android:id="@+id/seller_account_confirm_password"
+            style="@style/AddressField"
+            android:hint="Confirm password"
+            android:inputType="textPassword" />
+
+        <EditText
+            android:id="@+id/seller_register_shop_name"
+            style="@style/AddressField"
+            android:hint="Shop name" />
+
+        <EditText
+            android:id="@+id/seller_register_pickup_address"
+            style="@style/AddressField"
+            android:hint="Pickup address" />
+
+        <EditText
+            android:id="@+id/seller_register_phone"
+            style="@style/AddressField"
+            android:hint="Seller phone"
+            android:inputType="phone" />
+
+        <Button
+            android:id="@+id/seller_register_submit"
+            android:layout_width="match_parent"
+            android:layout_height="54dp"
+            android:layout_marginStart="24dp"
+            android:layout_marginTop="20dp"
+            android:layout_marginEnd="24dp"
+            android:layout_marginBottom="28dp"
+            android:background="@drawable/bg_seller_primary_button"
+            android:text="Create Seller Account"
+            android:textAllCaps="false"
+            android:textColor="@android:color/white"
+            android:textSize="17sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+</ScrollView>

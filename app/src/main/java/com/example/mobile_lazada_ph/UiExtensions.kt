@@ -61,24 +61,30 @@ internal fun String.workflowStatusLabel(): String {
 
 internal fun String.sellerStatusLabel(): String {
     return when (this) {
-        "accepted" -> "Accepted"
+        "pending_acceptance" -> "To approve"
+        "accepted" -> "To pack"
         "rejected" -> "Rejected"
         "cancelled" -> "Cancelled"
         "return_requested" -> "Return requested"
         "refunded" -> "Refunded"
-        "packed" -> "Packed"
+        "packed" -> "Marked as packed"
+        "warehouse_transfer" -> "Transfer to warehouse"
+        "logistics_handover" -> "Delivered to 3rd-party logistics"
         "ready_to_ship" -> "Ready to ship"
         "shipped" -> "Shipped"
         "delivered" -> "Delivered"
-        else -> "Pending"
+        "completed" -> "Completed"
+        else -> "To approve"
     }
 }
 
 internal fun String.nextSellerAction(): Pair<String, String>? {
     return when (this) {
-        "accepted" -> "Pack Order" to "packed"
-        "packed" -> "Ready to Ship" to "ready_to_ship"
-        "ready_to_ship" -> "Mark Shipped" to "shipped"
+        "accepted" -> "Mark as Packed" to "packed"
+        "packed" -> "Transfer to Warehouse" to "warehouse_transfer"
+        "warehouse_transfer" -> "Deliver to Logistics 3rd Party" to "logistics_handover"
+        "logistics_handover" -> "Mark Shipped" to "shipped"
+        "ready_to_ship" -> "Deliver to Logistics 3rd Party" to "logistics_handover"
         "shipped" -> "Mark Delivered" to "delivered"
         else -> null
     }
@@ -92,9 +98,12 @@ internal fun String.buyerStatusLabel(): String {
         "return_requested" -> "Return requested"
         "refunded" -> "Refunded"
         "packed" -> "Packed"
+        "warehouse_transfer" -> "Transferred to warehouse"
+        "logistics_handover" -> "With logistics partner"
         "ready_to_ship" -> "Ready to ship"
         "shipped" -> "Shipped"
         "delivered" -> "Delivered"
+        "completed" -> "Completed"
         else -> "Pending seller acceptance"
     }
 }
@@ -107,17 +116,19 @@ internal fun List<OrderLine>.orderLinesText(): String {
 }
 
 internal fun trackingSteps(): List<String> {
-    return listOf("Placed", "Seller accepted", "Packed", "Ready to ship", "Shipped", "Delivered", "Return/Refund")
+    return listOf("Placed", "Approved", "Packed", "Warehouse", "Logistics", "Shipped", "Delivered", "Completed", "Return/Refund")
 }
 
 internal fun String.trackingStep(): Int {
     return when (this) {
         "seller_accepted" -> 1
         "packed" -> 2
-        "ready_to_ship" -> 3
-        "shipped" -> 4
-        "delivered" -> 5
-        "return_requested", "refunded" -> 6
+        "warehouse_transfer" -> 3
+        "logistics_handover", "ready_to_ship" -> 4
+        "shipped" -> 5
+        "delivered" -> 6
+        "completed" -> 7
+        "return_requested", "refunded" -> 8
         else -> 0
     }
 }

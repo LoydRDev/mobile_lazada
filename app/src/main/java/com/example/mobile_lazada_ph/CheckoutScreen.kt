@@ -20,24 +20,25 @@ internal fun MainActivity.showCheckout() {
         onBack = ::openCartTab
     )
     val container = view.findViewById<LinearLayout>(R.id.checkout_container)
-    val shippingFee = checkoutShippingFee(cartItems, checkoutShippingOption)
-    val subtotal = cartItems.sumOf { it.product.priceValue * it.quantity }
+    val checkoutItems = selectedCartItems()
+    val shippingFee = checkoutShippingFee(checkoutItems, checkoutShippingOption)
+    val subtotal = checkoutItems.sumOf { it.product.priceValue * it.quantity }
     val discount = checkoutDiscount(subtotal, checkoutVoucherCode)
     val total = (subtotal + shippingFee - discount).coerceAtLeast(0)
 
     container.removeAllViews()
-    cartStockWarnings().forEach { warning ->
+    cartStockWarnings(checkoutItems).forEach { warning ->
         container.addView(statusText(warning), cardParams())
     }
     container.addView(addressCheckoutCard(), cardParams())
     container.addView(paymentCheckoutCard(), cardParams())
     container.addView(voucherCheckoutCard(subtotal), cardParams())
-    container.addView(shippingCheckoutCard(), cardParams())
+    container.addView(shippingCheckoutCard(checkoutItems), cardParams())
     container.addView(sectionCard("Delivery", listOf(
         "Shipping" to shippingFee.toPesoText(),
         "ETA" to checkoutDeliveryEta()
     )), cardParams())
-    container.addView(sectionCard("Items", cartItems.map {
+    container.addView(sectionCard("Items", checkoutItems.map {
         "${it.quantity}x ${it.product.title}" to (it.product.priceValue * it.quantity).toPesoText()
     } + listOf(
         "Subtotal" to subtotal.toPesoText(),
@@ -48,12 +49,12 @@ internal fun MainActivity.showCheckout() {
 
     view.findViewById<TextView>(R.id.checkout_total).text = "Total\n${total.toPesoText()}"
     view.findViewById<View>(R.id.place_order_button).setOnClickListener {
-        if (cartItems.isEmpty()) {
-            Toast.makeText(this, "Your cart is empty.", Toast.LENGTH_SHORT).show()
+        if (checkoutItems.isEmpty()) {
+            container.addView(statusText("Select at least one cart item before placing an order."), 0, cardParams())
             return@setOnClickListener
         }
         store.checkout(
-            items = cartItems,
+            items = checkoutItems,
             shippingAddress = store.address,
             paymentMethod = checkoutPaymentMethod,
             shippingFee = shippingFee,
@@ -62,8 +63,7 @@ internal fun MainActivity.showCheckout() {
             deliveryEta = checkoutDeliveryEta()
         ) { success, result, error ->
             if (success && result != null) {
-                cartItems.clear()
-                store.clearCart()
+                removeCheckedOutCartItems(checkoutItems)
                 showOrderConfirmation(result)
             } else {
                 Toast.makeText(this, error ?: "Checkout failed.", Toast.LENGTH_LONG).show()
@@ -172,7 +172,7 @@ internal fun MainActivity.voucherCheckoutCard(subtotal: Long): View {
     return card
 }
 
-internal fun MainActivity.shippingCheckoutCard(): View {
+internal fun MainActivity.shippingCheckoutCard(items: List<CartItem>): View {
     val card = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         background = cardBackground()
@@ -185,7 +185,7 @@ internal fun MainActivity.shippingCheckoutCard(): View {
         typeface = Typeface.DEFAULT_BOLD
     })
     listOf("standard" to "Standard Delivery", "express" to "Express Delivery").forEach { (option, label) ->
-        card.addView(optionButton("$label  ${checkoutShippingFee(cartItems, option).toPesoText()}", checkoutShippingOption == option) {
+        card.addView(optionButton("$label  ${checkoutShippingFee(items, option).toPesoText()}", checkoutShippingOption == option) {
             checkoutShippingOption = option
             showCheckout()
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)).apply {
@@ -229,8 +229,8 @@ internal fun MainActivity.checkoutDeliveryEta(): String {
     return if (checkoutShippingOption == "express") "1-2 days after seller accepts" else "2-5 days after seller accepts"
 }
 
-internal fun MainActivity.cartStockWarnings(): List<String> {
-    return cartItems.mapNotNull { item ->
+internal fun MainActivity.cartStockWarnings(items: List<CartItem> = selectedCartItems()): List<String> {
+    return items.mapNotNull { item ->
         val stock = item.product.stock
         when {
             stock <= 0 -> "${item.product.title}: stock will be verified before checkout."

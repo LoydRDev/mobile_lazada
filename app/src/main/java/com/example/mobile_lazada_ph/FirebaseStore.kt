@@ -8,6 +8,7 @@ import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.SetOptions
 import java.security.MessageDigest
 
@@ -17,7 +18,8 @@ data class CustomerProfile(
     val phone: String = "09459675312",
     val email: String = "",
     val role: String = "buyer",
-    val verified: Boolean = false
+    val verified: Boolean = false,
+    val profileImageUri: String = ""
 )
 
 data class DeliveryAddress(
@@ -113,13 +115,40 @@ data class BuyerOrder(
     val returnStatus: String
 )
 
+data class OrderEvent(
+    val eventId: String,
+    val orderId: String,
+    val sellerId: String,
+    val actorId: String,
+    val actorRole: String,
+    val type: String,
+    val fromStatus: String,
+    val toStatus: String,
+    val message: String,
+    val sortIndex: Long
+)
+
+private data class OrderEventWrite(
+    val id: String,
+    val data: Map<String, Any?>
+)
+
 data class SellerProductForm(
     val name: String,
     val price: Long,
     val stock: Long,
     val tag: String,
     val description: String = "",
-    val variants: List<String> = emptyList()
+    val variants: List<String> = emptyList(),
+    val imageUri: String = ""
+)
+
+data class ProductCategory(
+    val id: String,
+    val name: String,
+    val slug: String,
+    val subcategories: List<String> = emptyList(),
+    val sortOrder: Long = 0
 )
 
 class FirebaseStore(context: Context) {
@@ -220,7 +249,8 @@ class FirebaseStore(context: Context) {
                     phone = document.getString("phone") ?: "",
                     email = document.getString("email") ?: email,
                     role = document.getString("role") ?: "buyer",
-                    verified = document.getBoolean("verified") ?: false
+                    verified = document.getBoolean("verified") ?: false,
+                    profileImageUri = document.getString("profileImageUri") ?: ""
                 )
                 onResult(true)
             }
@@ -282,7 +312,8 @@ class FirebaseStore(context: Context) {
             phone = phone,
             email = email,
             role = "buyer",
-            verified = false
+            verified = false,
+            profileImageUri = ""
         )
         db.collection(USERS_COLLECTION).document(userId).set(
             mapOf(
@@ -293,6 +324,7 @@ class FirebaseStore(context: Context) {
                 "passwordHash" to passwordHash(email, password),
                 "authProvider" to "firebase_or_firestore_fallback",
                 "phone" to phone,
+                "profileImageUri" to "",
                 "role" to "buyer",
                 "verified" to false
             ),
@@ -324,7 +356,8 @@ class FirebaseStore(context: Context) {
                         phone = document.getString("phone") ?: "",
                         email = document.getString("email") ?: email,
                         role = document.getString("role") ?: "buyer",
-                        verified = document.getBoolean("verified") ?: false
+                        verified = document.getBoolean("verified") ?: false,
+                        profileImageUri = document.getString("profileImageUri") ?: ""
                     )
                 }
                 onComplete()
@@ -394,13 +427,15 @@ class FirebaseStore(context: Context) {
         fullName: String,
         phone: String,
         email: String,
+        profileImageUri: String,
         onResult: (Boolean, String?) -> Unit
     ) {
         val previousProfile = profile
         val updatedProfile = previousProfile.copy(
             fullName = fullName,
             phone = phone,
-            email = email
+            email = email,
+            profileImageUri = profileImageUri
         )
         profile = updatedProfile
 
@@ -416,6 +451,7 @@ class FirebaseStore(context: Context) {
                 "name" to fullName,
                 "phone" to phone,
                 "email" to email,
+                "profileImageUri" to profileImageUri,
                 "updatedAt" to FieldValue.serverTimestamp()
             ),
             SetOptions.merge()
@@ -492,6 +528,62 @@ class FirebaseStore(context: Context) {
         }
     }
 
+    fun registerSellerAccount(
+        accountForm: RegistrationForm,
+        shopName: String,
+        pickupAddress: String,
+        sellerPhone: String,
+        onResult: (Boolean, SellerProfile?, String?) -> Unit
+    ) {
+        registerBuyer(accountForm) { accountCreated, accountError ->
+            if (!accountCreated) {
+                onResult(false, null, accountError ?: "Seller account registration failed.")
+                return@registerBuyer
+            }
+            registerSeller(shopName, pickupAddress, sellerPhone, onResult)
+        }
+    }
+
+    fun updateSellerProfile(
+        seller: SellerProfile,
+        shopName: String,
+        pickupAddress: String,
+        phone: String,
+        onResult: (Boolean, SellerProfile?, String?) -> Unit
+    ) {
+        val db = firestore
+        if (db == null || seller.sellerId.isBlank()) {
+            onResult(false, null, "Firestore is not configured.")
+            return
+        }
+
+        val updatedSeller = seller.copy(
+            shopName = shopName,
+            pickupAddress = pickupAddress,
+            phone = phone
+        )
+        val sellerUpdates = mapOf(
+            "shopName" to updatedSeller.shopName,
+            "pickupAddress" to updatedSeller.pickupAddress,
+            "phone" to updatedSeller.phone,
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+
+        db.runBatch { batch ->
+            batch.set(db.collection(SELLERS_COLLECTION).document(updatedSeller.sellerId), sellerUpdates, SetOptions.merge())
+            batch.set(
+                db.collection(USERS_COLLECTION).document(updatedSeller.ownerUserId),
+                mapOf("sellerId" to updatedSeller.sellerId, "role" to "seller", "updatedAt" to FieldValue.serverTimestamp()),
+                SetOptions.merge()
+            )
+        }.addOnSuccessListener {
+            onResult(true, updatedSeller, null)
+        }.addOnFailureListener { error ->
+            Log.w(TAG, "Seller profile update failed", error)
+            onResult(false, null, error.localizedMessage ?: "Seller profile update failed.")
+        }
+    }
+
     fun loadSellerProducts(sellerId: String, onResult: (List<Product>, String?) -> Unit) {
         val db = firestore
         if (db == null || sellerId.isBlank()) {
@@ -511,6 +603,38 @@ class FirebaseStore(context: Context) {
             .addOnFailureListener { error ->
                 Log.w(TAG, "Seller products load failed", error)
                 onResult(emptyList(), error.localizedMessage ?: "Seller products load failed.")
+            }
+    }
+
+    fun loadProductCategories(onResult: (List<ProductCategory>, String?) -> Unit) {
+        val db = firestore
+        if (db == null) {
+            onResult(emptyList(), "Firestore is not configured.")
+            return
+        }
+
+        db.collection(CATEGORIES_COLLECTION)
+            .get()
+            .addOnSuccessListener { snapshot ->
+                val categories = snapshot.documents
+                    .map { document ->
+                        ProductCategory(
+                            id = document.getString("id") ?: document.id,
+                            name = document.getString("name") ?: document.id,
+                            slug = document.getString("slug") ?: document.id,
+                            subcategories = document.get("subcategories").toStringList(),
+                            sortOrder = document.getLong("sortOrder")
+                                ?: document.getLong("__storeIndex")
+                                ?: 0
+                        )
+                    }
+                    .filter { it.name.isNotBlank() }
+                    .sortedWith(compareBy<ProductCategory> { it.sortOrder }.thenBy { it.name.lowercase() })
+                onResult(categories, null)
+            }
+            .addOnFailureListener { error ->
+                Log.w(TAG, "Product categories load failed", error)
+                onResult(emptyList(), error.localizedMessage ?: "Product categories load failed.")
             }
     }
 
@@ -535,6 +659,7 @@ class FirebaseStore(context: Context) {
                 "category" to form.tag.ifBlank { "Seller" },
                 "sellerName" to sellerId,
                 "description" to form.description,
+                "image" to form.imageUri.ifBlank { null },
                 "variants" to form.variants,
                 "reviews" to emptyList<String>(),
                 "rating" to 0.0,
@@ -549,6 +674,34 @@ class FirebaseStore(context: Context) {
         }.addOnFailureListener { error ->
             Log.w(TAG, "Seller product save failed", error)
             onResult(false, error.localizedMessage ?: "Seller product save failed.")
+        }
+    }
+
+    fun updateSellerProduct(productDocId: String, form: SellerProductForm, onResult: (Boolean, String?) -> Unit) {
+        val db = firestore
+        if (db == null || productDocId.isBlank()) {
+            onResult(false, "Firestore is not configured.")
+            return
+        }
+
+        db.collection(PRODUCTS_COLLECTION).document(productDocId).update(
+            mapOf(
+                "name" to form.name,
+                "title" to form.name,
+                "price" to form.price,
+                "stock" to form.stock,
+                "tag" to form.tag.ifBlank { "Seller" },
+                "category" to form.tag.ifBlank { "Seller" },
+                "description" to form.description,
+                "image" to form.imageUri.ifBlank { null },
+                "variants" to form.variants,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        ).addOnSuccessListener {
+            onResult(true, null)
+        }.addOnFailureListener { error ->
+            Log.w(TAG, "Seller product update failed", error)
+            onResult(false, error.localizedMessage ?: "Product update failed.")
         }
     }
 
@@ -731,9 +884,56 @@ class FirebaseStore(context: Context) {
         val subtotal = items.sumOf { it.product.priceValue * it.quantity }
         val total = (subtotal + shippingFee - discount).coerceAtLeast(0)
         val paymentStatus = if (paymentMethod == "cash_on_delivery") "unpaid" else "paid"
-        val orderRef = db.collection(ORDERS_COLLECTION).document(orderId)
         val sellerGroups = items.groupBy { it.product.sellerId.ifBlank { "unassigned_seller" } }
         val sellerIds = sellerGroups.keys.toList()
+        val orderMap = mapOf(
+            "id" to orderId,
+            "orderId" to orderId,
+            "buyerId" to profile.lazadaId,
+            "userId" to profile.lazadaId,
+            "sellerIds" to sellerIds,
+            "sellerCount" to sellerIds.size,
+            "sellerStatuses" to sellerIds.associateWith { "pending_acceptance" },
+            "fulfillmentStatus" to "awaiting_seller_acceptance",
+            "customerName" to profile.fullName,
+            "customerEmail" to profile.email,
+            "customerPhone" to profile.phone,
+            "items" to items.map { item ->
+                mapOf(
+                    "productId" to item.product.productId,
+                    "productDocId" to item.product.documentId,
+                    "sellerId" to item.product.sellerId,
+                    "name" to item.product.title,
+                    "image" to item.product.imageUrl,
+                    "price" to item.product.priceValue,
+                    "quantity" to item.quantity,
+                    "subtotal" to item.product.priceValue * item.quantity
+                )
+            },
+            "subtotal" to subtotal,
+            "discount" to discount,
+            "voucherCode" to voucherCode,
+            "shippingFee" to shippingFee,
+            "deliveryEta" to deliveryEta,
+            "total" to total,
+            "status" to "pending_seller_acceptance",
+            "cancellationStatus" to "none",
+            "returnStatus" to "none",
+            "paymentStatus" to paymentStatus,
+            "paymentMethod" to paymentMethod,
+            "shippingAddress" to mapOf(
+                "recipient" to shippingAddress.recipient,
+                "phone" to shippingAddress.phone,
+                "line" to shippingAddress.line,
+                "city" to shippingAddress.city,
+                "category" to shippingAddress.category
+            ),
+            "source" to "mobile",
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp(),
+            "__storeIndex" to System.currentTimeMillis()
+        )
+        val orderRef = db.collection(ORDERS_COLLECTION).document(orderId)
 
         db.runTransaction { transaction ->
             val productRefs = items.map { item ->
@@ -753,54 +953,18 @@ class FirebaseStore(context: Context) {
                 transaction.update(productRef, "sold", FieldValue.increment(item.quantity))
             }
 
-            transaction.set(
-                orderRef,
-                mapOf(
-                    "id" to orderId,
-                    "buyerId" to profile.lazadaId,
-                    "userId" to profile.lazadaId,
-                    "sellerIds" to sellerIds,
-                    "sellerCount" to sellerIds.size,
-                    "sellerStatuses" to sellerIds.associateWith { "pending_acceptance" },
-                    "fulfillmentStatus" to "awaiting_seller_acceptance",
-                    "customerName" to profile.fullName,
-                    "customerEmail" to profile.email,
-                    "customerPhone" to profile.phone,
-                    "items" to items.map { item ->
-                        mapOf(
-                            "productId" to item.product.productId,
-                            "productDocId" to item.product.documentId,
-                            "sellerId" to item.product.sellerId,
-                            "name" to item.product.title,
-                            "image" to item.product.imageUrl,
-                            "price" to item.product.priceValue,
-                            "quantity" to item.quantity,
-                            "subtotal" to item.product.priceValue * item.quantity
-                        )
-                    },
-                    "subtotal" to subtotal,
-                    "discount" to discount,
-                    "voucherCode" to voucherCode,
-                    "shippingFee" to shippingFee,
-                    "deliveryEta" to deliveryEta,
-                    "total" to total,
-                    "status" to "pending_seller_acceptance",
-                    "cancellationStatus" to "none",
-                    "returnStatus" to "none",
-                    "paymentStatus" to paymentStatus,
-                    "paymentMethod" to paymentMethod,
-                    "shippingAddress" to mapOf(
-                        "recipient" to shippingAddress.recipient,
-                        "phone" to shippingAddress.phone,
-                        "line" to shippingAddress.line,
-                        "city" to shippingAddress.city,
-                        "category" to shippingAddress.category
-                    ),
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp(),
-                    "__storeIndex" to System.currentTimeMillis()
-                )
+            transaction.set(orderRef, orderMap)
+            transaction.set(db.collection(WEB_ORDERS_COLLECTION).document(orderId), orderMap, SetOptions.merge())
+            val orderCreatedEvent = orderEventMap(
+                orderId = orderId,
+                type = "order_created",
+                fromStatus = "",
+                toStatus = "pending_seller_acceptance",
+                actorRole = "buyer",
+                message = "Buyer placed the order."
             )
+            transaction.set(db.collection(ORDER_EVENTS_COLLECTION).document(orderCreatedEvent.id), orderCreatedEvent.data)
+            transaction.set(db.collection(WEB_ORDER_EVENTS_COLLECTION).document(orderCreatedEvent.id), orderCreatedEvent.data, SetOptions.merge())
 
             sellerGroups.forEach { (sellerId, sellerItems) ->
                 val sellerSubtotal = sellerItems.sumOf { it.product.priceValue * it.quantity }
@@ -844,10 +1008,22 @@ class FirebaseStore(context: Context) {
                     "__storeIndex" to System.currentTimeMillis()
                 )
                 transaction.set(db.collection(SELLER_ORDERS_COLLECTION).document("${sellerId}_$orderId"), sellerOrder)
+                transaction.set(db.collection(WEB_SELLER_ORDERS_COLLECTION).document("${sellerId}_$orderId"), sellerOrder, SetOptions.merge())
                 transaction.set(
                     db.collection(SELLERS_COLLECTION).document(sellerId).collection(SELLER_ORDER_SUBCOLLECTION).document(orderId),
                     sellerOrder
                 )
+                val sellerEvent = orderEventMap(
+                    orderId = orderId,
+                    sellerId = sellerId,
+                    type = "seller_order_created",
+                    fromStatus = "",
+                    toStatus = "pending_acceptance",
+                    actorRole = "system",
+                    message = "Seller received a new order."
+                )
+                transaction.set(db.collection(ORDER_EVENTS_COLLECTION).document(sellerEvent.id), sellerEvent.data)
+                transaction.set(db.collection(WEB_ORDER_EVENTS_COLLECTION).document(sellerEvent.id), sellerEvent.data, SetOptions.merge())
             }
             CheckoutResult(orderId, total, paymentMethod, paymentStatus)
         }.addOnSuccessListener { result ->
@@ -869,19 +1045,81 @@ class FirebaseStore(context: Context) {
             return
         }
 
-        db.collection(SELLER_ORDERS_COLLECTION)
-            .whereEqualTo("sellerId", sellerId)
-            .get()
-            .addOnSuccessListener { snapshot ->
-                val orders = snapshot.documents
-                    .mapNotNull { it.toSellerOrder() }
-                    .sortedByDescending { it.orderId }
-                onResult(orders, null)
+        val collectionNames = listOf(SELLER_ORDERS_COLLECTION, WEB_SELLER_ORDERS_COLLECTION)
+        val ordersById = linkedMapOf<String, SellerOrder>()
+        val errors = mutableListOf<String>()
+        var pendingLoads = collectionNames.size
+
+        collectionNames.forEach { collectionName ->
+            db.collection(collectionName)
+                .whereEqualTo("sellerId", sellerId)
+                .get()
+                .addOnSuccessListener { snapshot ->
+                    snapshot.documents.mapNotNull { it.toSellerOrder() }.forEach { order ->
+                        ordersById["${order.sellerId}_${order.orderId}"] = order
+                    }
+                    pendingLoads -= 1
+                    if (pendingLoads == 0) {
+                        onResult(ordersById.values.sortedByDescending { it.orderId }, null)
+                    }
+                }
+                .addOnFailureListener { error ->
+                    Log.w(TAG, "Seller orders load failed from $collectionName", error)
+                    errors.add(error.localizedMessage ?: "$collectionName seller orders failed.")
+                    pendingLoads -= 1
+                    if (pendingLoads == 0) {
+                        val orders = ordersById.values.sortedByDescending { it.orderId }
+                        onResult(orders, if (orders.isEmpty()) errors.firstOrNull() else null)
+                    }
+                }
+        }
+    }
+
+    fun listenSellerOrders(sellerId: String = profile.lazadaId, onResult: (List<SellerOrder>, String?) -> Unit): () -> Unit {
+        val db = firestore
+        if (db == null) {
+            onResult(emptyList(), "Firestore is not configured.")
+            return {}
+        }
+        if (sellerId.isBlank()) {
+            onResult(emptyList(), "Seller account is not available.")
+            return {}
+        }
+
+        val collectionNames = listOf(SELLER_ORDERS_COLLECTION, WEB_SELLER_ORDERS_COLLECTION)
+        val resultsByCollection = mutableMapOf<String, List<SellerOrder>>()
+        val errors = mutableMapOf<String, String>()
+        val registrations = mutableListOf<ListenerRegistration>()
+
+        fun emitOrders() {
+            val orders = linkedMapOf<String, SellerOrder>()
+            collectionNames.forEach { collectionName ->
+                resultsByCollection[collectionName].orEmpty().forEach { order ->
+                    orders["${order.sellerId}_${order.orderId}"] = order
+                }
             }
-            .addOnFailureListener { error ->
-                Log.w(TAG, "Seller orders load failed", error)
-                onResult(emptyList(), error.localizedMessage ?: "Seller orders load failed.")
-            }
+            val sortedOrders = orders.values.sortedByDescending { it.orderId }
+            onResult(sortedOrders, if (sortedOrders.isEmpty()) errors.values.firstOrNull() else null)
+        }
+
+        collectionNames.forEach { collectionName ->
+            val registration = db.collection(collectionName)
+                .whereEqualTo("sellerId", sellerId)
+                .addSnapshotListener { snapshot, error ->
+                    if (error != null) {
+                        Log.w(TAG, "Seller orders listener failed from $collectionName", error)
+                        errors[collectionName] = error.localizedMessage ?: "$collectionName seller orders failed."
+                        emitOrders()
+                        return@addSnapshotListener
+                    }
+                    errors.remove(collectionName)
+                    resultsByCollection[collectionName] = snapshot?.documents.orEmpty().mapNotNull { it.toSellerOrder() }
+                    emitOrders()
+                }
+            registrations.add(registration)
+        }
+
+        return { registrations.forEach { it.remove() } }
     }
 
     fun loadBuyerOrders(onResult: (List<BuyerOrder>, String?) -> Unit) {
@@ -892,19 +1130,100 @@ class FirebaseStore(context: Context) {
             return
         }
 
-        db.collection(ORDERS_COLLECTION)
-            .whereEqualTo("buyerId", userId)
-            .get()
-            .addOnSuccessListener { snapshot ->
-                val orders = snapshot.documents
-                    .mapNotNull { it.toBuyerOrder() }
-                    .sortedByDescending { it.orderId }
-                onResult(orders, null)
+        val queryTargets = mutableListOf(
+            ORDERS_COLLECTION to ("buyerId" to userId),
+            ORDERS_COLLECTION to ("userId" to userId),
+            WEB_ORDERS_COLLECTION to ("buyerId" to userId),
+            WEB_ORDERS_COLLECTION to ("userId" to userId)
+        )
+        if (profile.email.isNotBlank()) {
+            queryTargets.add(ORDERS_COLLECTION to ("customerEmail" to profile.email))
+            queryTargets.add(WEB_ORDERS_COLLECTION to ("customerEmail" to profile.email))
+        }
+
+        val ordersById = linkedMapOf<String, BuyerOrder>()
+        val errors = mutableListOf<String>()
+        var pendingLoads = queryTargets.size
+
+        queryTargets.forEach { (collectionName, fieldFilter) ->
+            val (field, value) = fieldFilter
+            db.collection(collectionName)
+                .whereEqualTo(field, value)
+                .get()
+                .addOnSuccessListener { snapshot ->
+                    snapshot.documents.mapNotNull { it.toBuyerOrder() }.forEach { order ->
+                        ordersById[order.orderId] = order
+                    }
+                    pendingLoads -= 1
+                    if (pendingLoads == 0) {
+                        onResult(ordersById.values.sortedByDescending { it.orderId }, null)
+                    }
+                }
+                .addOnFailureListener { error ->
+                    Log.w(TAG, "Buyer orders load failed from $collectionName.$field", error)
+                    errors.add(error.localizedMessage ?: "$collectionName buyer orders failed.")
+                    pendingLoads -= 1
+                    if (pendingLoads == 0) {
+                        val orders = ordersById.values.sortedByDescending { it.orderId }
+                        onResult(orders, if (orders.isEmpty()) errors.firstOrNull() else null)
+                    }
+                }
+        }
+    }
+
+    fun listenBuyerOrders(onResult: (List<BuyerOrder>, String?) -> Unit): () -> Unit {
+        val db = firestore
+        val userId = profile.lazadaId
+        if (db == null || userId.isBlank()) {
+            onResult(emptyList(), "Firestore is not configured.")
+            return {}
+        }
+
+        val queryTargets = mutableListOf(
+            ORDERS_COLLECTION to ("buyerId" to userId),
+            ORDERS_COLLECTION to ("userId" to userId),
+            WEB_ORDERS_COLLECTION to ("buyerId" to userId),
+            WEB_ORDERS_COLLECTION to ("userId" to userId)
+        )
+        if (profile.email.isNotBlank()) {
+            queryTargets.add(ORDERS_COLLECTION to ("customerEmail" to profile.email))
+            queryTargets.add(WEB_ORDERS_COLLECTION to ("customerEmail" to profile.email))
+        }
+
+        val resultsByQuery = mutableMapOf<Int, List<BuyerOrder>>()
+        val errors = mutableMapOf<Int, String>()
+        val registrations = mutableListOf<ListenerRegistration>()
+
+        fun emitOrders() {
+            val orders = linkedMapOf<String, BuyerOrder>()
+            queryTargets.indices.forEach { index ->
+                resultsByQuery[index].orEmpty().forEach { order ->
+                    orders[order.orderId] = order
+                }
             }
-            .addOnFailureListener { error ->
-                Log.w(TAG, "Buyer orders load failed", error)
-                onResult(emptyList(), error.localizedMessage ?: "Buyer orders load failed.")
-            }
+            val sortedOrders = orders.values.sortedByDescending { it.orderId }
+            onResult(sortedOrders, if (sortedOrders.isEmpty()) errors.values.firstOrNull() else null)
+        }
+
+        queryTargets.forEachIndexed { index, (collectionName, fieldFilter) ->
+            val (field, value) = fieldFilter
+            val registration = db.collection(collectionName)
+                .whereEqualTo(field, value)
+                .addSnapshotListener { snapshot, error ->
+                    if (error != null) {
+                        Log.w(TAG, "Buyer orders listener failed from $collectionName.$field", error)
+                        errors[index] = error.localizedMessage ?: "$collectionName buyer orders failed."
+                        emitOrders()
+                        return@addSnapshotListener
+                    }
+                    errors.remove(index)
+                    resultsByQuery[index] = snapshot?.documents.orEmpty().mapNotNull { it.toBuyerOrder() }
+                    emitOrders()
+                }
+            registrations.add(registration)
+        }
+
+        return { registrations.forEach { it.remove() } }
     }
 
     fun updateSellerOrderStatus(
@@ -944,7 +1263,14 @@ class FirebaseStore(context: Context) {
 
         db.runTransaction { transaction ->
             val orderRef = db.collection(ORDERS_COLLECTION).document(orderId)
-            val orderSnapshot = transaction.get(orderRef)
+            val webOrderRef = db.collection(WEB_ORDERS_COLLECTION).document(orderId)
+            val sellerOrderRef = db.collection(SELLER_ORDERS_COLLECTION).document(sellerOrderId)
+            val webSellerOrderRef = db.collection(WEB_SELLER_ORDERS_COLLECTION).document(sellerOrderId)
+            val primaryOrderSnapshot = transaction.get(orderRef)
+            val webOrderSnapshot = transaction.get(webOrderRef)
+            val sellerOrderSnapshot = transaction.get(sellerOrderRef)
+            val webSellerOrderSnapshot = transaction.get(webSellerOrderRef)
+            val orderSnapshot = if (primaryOrderSnapshot.exists()) primaryOrderSnapshot else webOrderSnapshot
             val currentStatuses = (orderSnapshot.get("sellerStatuses") as? Map<*, *>)
                 ?.mapNotNull { (key, value) ->
                     val currentSellerId = key as? String ?: return@mapNotNull null
@@ -952,34 +1278,69 @@ class FirebaseStore(context: Context) {
                 }
                 ?.toMap()
                 ?: emptyMap()
+            val previousBuyerStatus = orderSnapshot.getString("status").orEmpty()
+            val previousSellerStatus = currentStatuses[sellerId]
+                ?: sellerOrderSnapshot.getString("status")
+                ?: webSellerOrderSnapshot.getString("status")
+                ?: "pending_acceptance"
+            if (!previousSellerStatus.canMoveSellerOrderTo(status, previousBuyerStatus)) {
+                throw IllegalStateException(
+                    "Cannot move seller order from ${previousSellerStatus.sellerStatusLabel()} to ${status.sellerStatusLabel()}."
+                )
+            }
             val nextStatuses = currentStatuses + (sellerId to status)
             val buyerStatus = nextStatuses.toBuyerVisibleOrderStatus()
-
-            transaction.update(db.collection(SELLER_ORDERS_COLLECTION).document(sellerOrderId), sellerUpdates)
-            transaction.update(
-                db.collection(SELLERS_COLLECTION).document(sellerId).collection(SELLER_ORDER_SUBCOLLECTION).document(orderId),
-                sellerUpdates
-            )
-            transaction.update(
-                orderRef,
-                mutableMapOf<String, Any>(
-                    "sellerStatuses.$sellerId" to status,
-                    "status" to buyerStatus,
-                    "fulfillmentStatus" to buyerStatus,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                ).apply {
-                    if (buyerStatus == "seller_rejected" || buyerStatus == "cancelled") {
-                        put("cancellationStatus", "cancelled")
-                    }
-                    if (buyerStatus == "return_requested") {
-                        put("returnStatus", "requested")
-                    }
-                    if (buyerStatus == "refunded") {
-                        put("returnStatus", "refunded")
-                        put("paymentStatus", "refunded")
-                    }
+            val buyerUpdates = mutableMapOf<String, Any>(
+                "sellerStatuses.$sellerId" to status,
+                "status" to buyerStatus,
+                "fulfillmentStatus" to buyerStatus,
+                "updatedAt" to FieldValue.serverTimestamp()
+            ).apply {
+                if (buyerStatus == "seller_rejected" || buyerStatus == "cancelled") {
+                    put("cancellationStatus", "cancelled")
                 }
+                if (buyerStatus == "return_requested") {
+                    put("returnStatus", "requested")
+                }
+                if (buyerStatus == "refunded") {
+                    put("returnStatus", "refunded")
+                    put("paymentStatus", "refunded")
+                }
+            }
+
+            transaction.set(sellerOrderRef, sellerUpdates, SetOptions.merge())
+            transaction.set(webSellerOrderRef, sellerUpdates, SetOptions.merge())
+            transaction.set(
+                db.collection(SELLERS_COLLECTION).document(sellerId).collection(SELLER_ORDER_SUBCOLLECTION).document(orderId),
+                sellerUpdates,
+                SetOptions.merge()
             )
+            transaction.set(orderRef, buyerUpdates, SetOptions.merge())
+            transaction.set(webOrderRef, buyerUpdates, SetOptions.merge())
+            val sellerEvent = orderEventMap(
+                orderId = orderId,
+                sellerId = sellerId,
+                type = "seller_status_updated",
+                fromStatus = previousSellerStatus,
+                toStatus = status,
+                actorRole = "seller",
+                message = "Seller changed order status to ${status.sellerStatusLabel()}."
+            )
+            transaction.set(db.collection(ORDER_EVENTS_COLLECTION).document(sellerEvent.id), sellerEvent.data)
+            transaction.set(db.collection(WEB_ORDER_EVENTS_COLLECTION).document(sellerEvent.id), sellerEvent.data, SetOptions.merge())
+            if (previousBuyerStatus != buyerStatus) {
+                val buyerEvent = orderEventMap(
+                    orderId = orderId,
+                    sellerId = sellerId,
+                    type = "buyer_status_updated",
+                    fromStatus = previousBuyerStatus,
+                    toStatus = buyerStatus,
+                    actorRole = "system",
+                    message = "Buyer tracking moved to ${buyerStatus.buyerStatusLabel()}."
+                )
+                transaction.set(db.collection(ORDER_EVENTS_COLLECTION).document(buyerEvent.id), buyerEvent.data)
+                transaction.set(db.collection(WEB_ORDER_EVENTS_COLLECTION).document(buyerEvent.id), buyerEvent.data, SetOptions.merge())
+            }
             buyerStatus
         }.addOnSuccessListener {
             onResult(true, null)
@@ -996,47 +1357,99 @@ class FirebaseStore(context: Context) {
             return
         }
 
-        val sellerStatuses = order.sellerStatuses.keys.associateWith { status }
-        val orderUpdates = mutableMapOf<String, Any>(
-            "sellerStatuses" to sellerStatuses,
-            "status" to status,
-            "fulfillmentStatus" to status,
-            "updatedAt" to FieldValue.serverTimestamp()
-        )
-        val sellerUpdates = mutableMapOf<String, Any>(
-            "status" to status,
-            "sellerActionRequired" to false,
-            "updatedAt" to FieldValue.serverTimestamp()
-        )
-        when (status) {
-            "cancelled" -> {
-                orderUpdates["cancellationStatus"] = "cancelled"
-                sellerUpdates["cancellationStatus"] = "cancelled"
-                sellerUpdates["payoutStatus"] = "cancelled"
-            }
-            "return_requested" -> {
-                orderUpdates["returnStatus"] = "requested"
-                sellerUpdates["returnStatus"] = "requested"
-                sellerUpdates["payoutStatus"] = "on_hold"
-            }
-            "refunded" -> {
-                orderUpdates["returnStatus"] = "refunded"
-                orderUpdates["paymentStatus"] = "refunded"
-                sellerUpdates["returnStatus"] = "refunded"
-                sellerUpdates["paymentStatus"] = "refunded"
-                sellerUpdates["payoutStatus"] = "refunded"
-            }
-        }
-
-        db.runBatch { batch ->
-            batch.update(db.collection(ORDERS_COLLECTION).document(order.orderId), orderUpdates)
-            order.sellerStatuses.keys.forEach { sellerId ->
-                val sellerOrderId = "${sellerId}_${order.orderId}"
-                batch.update(db.collection(SELLER_ORDERS_COLLECTION).document(sellerOrderId), sellerUpdates)
-                batch.update(
-                    db.collection(SELLERS_COLLECTION).document(sellerId).collection(SELLER_ORDER_SUBCOLLECTION).document(order.orderId),
-                    sellerUpdates
+        db.runTransaction { transaction ->
+            val orderRef = db.collection(ORDERS_COLLECTION).document(order.orderId)
+            val webOrderRef = db.collection(WEB_ORDERS_COLLECTION).document(order.orderId)
+            val primaryOrderSnapshot = transaction.get(orderRef)
+            val webOrderSnapshot = transaction.get(webOrderRef)
+            val orderSnapshot = if (primaryOrderSnapshot.exists()) primaryOrderSnapshot else webOrderSnapshot
+            val previousBuyerStatus = orderSnapshot.getString("status") ?: order.status
+            if (!previousBuyerStatus.canMoveBuyerOrderTo(status)) {
+                throw IllegalStateException(
+                    "Cannot move buyer order from ${previousBuyerStatus.buyerStatusLabel()} to ${status.buyerStatusLabel()}."
                 )
+            }
+
+            val currentSellerStatuses = (orderSnapshot.get("sellerStatuses") as? Map<*, *>)
+                ?.mapNotNull { (key, value) ->
+                    val sellerId = key as? String ?: return@mapNotNull null
+                    sellerId to value.toString()
+                }
+                ?.toMap()
+                ?.takeIf { it.isNotEmpty() }
+                ?: order.sellerStatuses
+            val sellerStatuses = currentSellerStatuses.keys.associateWith { status }
+            val orderUpdates = mutableMapOf<String, Any>(
+                "sellerStatuses" to sellerStatuses,
+                "status" to status,
+                "fulfillmentStatus" to status,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            val sellerUpdates = mutableMapOf<String, Any>(
+                "status" to status,
+                "sellerActionRequired" to false,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            when (status) {
+                "cancelled" -> {
+                    orderUpdates["cancellationStatus"] = "cancelled"
+                    sellerUpdates["cancellationStatus"] = "cancelled"
+                    sellerUpdates["payoutStatus"] = "cancelled"
+                }
+                "return_requested" -> {
+                    orderUpdates["returnStatus"] = "requested"
+                    sellerUpdates["returnStatus"] = "requested"
+                    sellerUpdates["payoutStatus"] = "on_hold"
+                }
+                "completed" -> {
+                    orderUpdates["completionStatus"] = "completed"
+                    sellerUpdates["completionStatus"] = "completed"
+                    sellerUpdates["payoutStatus"] = "ready_for_payout"
+                    sellerUpdates["sellerActionRequired"] = false
+                }
+                "refunded" -> {
+                    orderUpdates["returnStatus"] = "refunded"
+                    orderUpdates["paymentStatus"] = "refunded"
+                    sellerUpdates["returnStatus"] = "refunded"
+                    sellerUpdates["paymentStatus"] = "refunded"
+                    sellerUpdates["payoutStatus"] = "refunded"
+                }
+            }
+
+            transaction.set(orderRef, orderUpdates, SetOptions.merge())
+            transaction.set(webOrderRef, orderUpdates, SetOptions.merge())
+            currentSellerStatuses.keys.forEach { sellerId ->
+                val sellerOrderId = "${sellerId}_${order.orderId}"
+                transaction.set(db.collection(SELLER_ORDERS_COLLECTION).document(sellerOrderId), sellerUpdates, SetOptions.merge())
+                transaction.set(db.collection(WEB_SELLER_ORDERS_COLLECTION).document(sellerOrderId), sellerUpdates, SetOptions.merge())
+                transaction.set(
+                    db.collection(SELLERS_COLLECTION).document(sellerId).collection(SELLER_ORDER_SUBCOLLECTION).document(order.orderId),
+                    sellerUpdates,
+                    SetOptions.merge()
+                )
+            }
+            val buyerEvent = orderEventMap(
+                orderId = order.orderId,
+                type = "buyer_status_updated",
+                fromStatus = previousBuyerStatus,
+                toStatus = status,
+                actorRole = "buyer",
+                message = "Buyer changed order status to ${status.buyerStatusLabel()}."
+            )
+            transaction.set(db.collection(ORDER_EVENTS_COLLECTION).document(buyerEvent.id), buyerEvent.data)
+            transaction.set(db.collection(WEB_ORDER_EVENTS_COLLECTION).document(buyerEvent.id), buyerEvent.data, SetOptions.merge())
+            currentSellerStatuses.forEach { (sellerId, previousStatus) ->
+                val sellerEvent = orderEventMap(
+                    orderId = order.orderId,
+                    sellerId = sellerId,
+                    type = "seller_status_updated",
+                    fromStatus = previousStatus,
+                    toStatus = status,
+                    actorRole = "system",
+                    message = "Seller order synced to ${status.sellerStatusLabel()}."
+                )
+                transaction.set(db.collection(ORDER_EVENTS_COLLECTION).document(sellerEvent.id), sellerEvent.data)
+                transaction.set(db.collection(WEB_ORDER_EVENTS_COLLECTION).document(sellerEvent.id), sellerEvent.data, SetOptions.merge())
             }
         }.addOnSuccessListener {
             onResult(true, null)
@@ -1046,13 +1459,95 @@ class FirebaseStore(context: Context) {
         }
     }
 
+    fun listenOrderEvents(orderId: String, onResult: (List<OrderEvent>, String?) -> Unit): () -> Unit {
+        val db = firestore
+        if (db == null || orderId.isBlank()) {
+            onResult(emptyList(), "Firestore is not configured.")
+            return {}
+        }
+
+        val collectionNames = listOf(ORDER_EVENTS_COLLECTION, WEB_ORDER_EVENTS_COLLECTION)
+        val resultsByCollection = mutableMapOf<String, List<OrderEvent>>()
+        val errors = mutableMapOf<String, String>()
+        val registrations = mutableListOf<ListenerRegistration>()
+
+        fun emitEvents() {
+            val events = linkedMapOf<String, OrderEvent>()
+            collectionNames.forEach { collectionName ->
+                resultsByCollection[collectionName].orEmpty().forEach { event ->
+                    events[event.eventId] = event
+                }
+            }
+            val sortedEvents = events.values.sortedBy { it.sortIndex }
+            onResult(sortedEvents, if (sortedEvents.isEmpty()) errors.values.firstOrNull() else null)
+        }
+
+        collectionNames.forEach { collectionName ->
+            val registration = db.collection(collectionName)
+                .whereEqualTo("orderId", orderId)
+                .addSnapshotListener { snapshot, error ->
+                    if (error != null) {
+                        Log.w(TAG, "Order events listener failed from $collectionName", error)
+                        errors[collectionName] = error.localizedMessage ?: "$collectionName order events failed."
+                        emitEvents()
+                        return@addSnapshotListener
+                    }
+                    errors.remove(collectionName)
+                    resultsByCollection[collectionName] = snapshot?.documents.orEmpty().mapNotNull { it.toOrderEvent() }
+                    emitEvents()
+                }
+            registrations.add(registration)
+        }
+
+        return { registrations.forEach { it.remove() } }
+    }
+
+    private fun orderEventMap(
+        orderId: String,
+        sellerId: String = "",
+        type: String,
+        fromStatus: String,
+        toStatus: String,
+        actorRole: String,
+        message: String
+    ): OrderEventWrite {
+        val sortIndex = System.currentTimeMillis()
+        val eventId = listOf(orderId, sellerId.ifBlank { "order" }, type, sortIndex.toString())
+            .joinToString("_")
+            .replace(Regex("[^A-Za-z0-9_\\-]"), "_")
+        return OrderEventWrite(
+            id = eventId,
+            data = mapOf(
+                "id" to eventId,
+                "eventId" to eventId,
+                "orderId" to orderId,
+                "sellerId" to sellerId,
+                "actorId" to profile.lazadaId,
+                "actorRole" to actorRole,
+                "actorName" to profile.fullName,
+                "type" to type,
+                "fromStatus" to fromStatus,
+                "toStatus" to toStatus,
+                "message" to message,
+                "source" to "mobile",
+                "createdAt" to FieldValue.serverTimestamp(),
+                "__storeIndex" to sortIndex
+            )
+        )
+    }
+
     companion object {
         private const val TAG = "FirebaseStore"
         private const val USERS_COLLECTION = "lazada_ph_users"
         private const val SELLERS_COLLECTION = "lazada_ph_sellers"
         private const val PRODUCTS_COLLECTION = "lazada_ph_products"
+        private const val CATEGORIES_COLLECTION = "lazada_ph_categories"
         private const val ORDERS_COLLECTION = "lazada_ph_orders"
         private const val SELLER_ORDERS_COLLECTION = "lazada_ph_seller_orders"
+        private const val WEB_ORDERS_COLLECTION = "orders"
+        private const val WEB_SELLER_ORDERS_COLLECTION = "seller_orders"
+        private const val ORDER_EVENTS_COLLECTION = "lazada_ph_order_events"
+        private const val WEB_ORDER_EVENTS_COLLECTION = "order_events"
         private const val SELLER_ORDER_SUBCOLLECTION = "orders"
         private const val CARTS_COLLECTION = "lazada_ph_carts"
         private const val CART_ITEMS_COLLECTION = "items"
@@ -1109,16 +1604,17 @@ private fun DocumentSnapshot.toSellerProfile(): SellerProfile? {
 }
 
 private fun DocumentSnapshot.toSellerOrder(): SellerOrder? {
-    val orderId = getString("orderId") ?: return null
-    val shippingAddress = get("shippingAddress") as? Map<*, *>
+    val orderId = getString("orderId") ?: getString("id") ?: id
+    val items = orderLines(get("items"))
+    val customer = get("customer") as? Map<*, *>
     return SellerOrder(
         orderId = orderId,
         sellerId = getString("sellerId") ?: "",
-        customerName = getString("customerName") ?: "Customer",
-        customerPhone = getString("customerPhone") ?: "",
-        address = shippingAddress.addressText(),
-        items = orderLines(get("items")),
-        itemCount = getLong("itemCount") ?: 0,
+        customerName = getString("customerName") ?: customer?.get("name") as? String ?: "Customer",
+        customerPhone = getString("customerPhone") ?: customer?.get("phone") as? String ?: "",
+        address = firstAddressText(get("shippingAddress"), get("deliveryAddress"), get("address")),
+        items = items,
+        itemCount = getLong("itemCount") ?: items.sumOf { it.quantity },
         subtotal = get("subtotal").toLongPrice(),
         paymentMethod = getString("paymentMethod") ?: "cash_on_delivery",
         paymentStatus = getString("paymentStatus") ?: "unpaid",
@@ -1132,7 +1628,6 @@ private fun DocumentSnapshot.toSellerOrder(): SellerOrder? {
 
 private fun DocumentSnapshot.toBuyerOrder(): BuyerOrder? {
     val orderId = getString("id") ?: getString("orderId") ?: id
-    val shippingAddress = get("shippingAddress") as? Map<*, *>
     val sellerStatuses = (get("sellerStatuses") as? Map<*, *>)
         ?.mapNotNull { (key, value) ->
             val sellerId = key as? String ?: return@mapNotNull null
@@ -1140,22 +1635,42 @@ private fun DocumentSnapshot.toBuyerOrder(): BuyerOrder? {
         }
         ?.toMap()
         ?: emptyMap()
+    val items = orderLines(get("items"))
+    val subtotal = get("subtotal").toLongPrice().ifZero { items.sumOf { it.subtotal } }
+    val shippingFee = get("shippingFee").toLongPrice()
+    val discount = get("discount").toLongPrice()
     return BuyerOrder(
         orderId = orderId,
         sellerStatuses = sellerStatuses,
-        address = shippingAddress.addressText(),
-        items = orderLines(get("items")),
-        subtotal = get("subtotal").toLongPrice(),
-        discount = get("discount").toLongPrice(),
+        address = firstAddressText(get("shippingAddress"), get("deliveryAddress"), get("address")),
+        items = items,
+        subtotal = subtotal,
+        discount = discount,
         voucherCode = getString("voucherCode") ?: "",
-        shippingFee = get("shippingFee").toLongPrice(),
+        shippingFee = shippingFee,
         deliveryEta = getString("deliveryEta") ?: "2-5 days after seller accepts",
-        total = get("total").toLongPrice(),
+        total = get("total").toLongPrice().ifZero { (subtotal + shippingFee - discount).coerceAtLeast(0) },
         status = getString("status") ?: "pending_seller_acceptance",
         paymentMethod = getString("paymentMethod") ?: "cash_on_delivery",
         paymentStatus = getString("paymentStatus") ?: "unpaid",
         cancellationStatus = getString("cancellationStatus") ?: "none",
         returnStatus = getString("returnStatus") ?: "none"
+    )
+}
+
+private fun DocumentSnapshot.toOrderEvent(): OrderEvent? {
+    val orderId = getString("orderId") ?: return null
+    return OrderEvent(
+        eventId = getString("eventId") ?: getString("id") ?: id,
+        orderId = orderId,
+        sellerId = getString("sellerId") ?: "",
+        actorId = getString("actorId") ?: "",
+        actorRole = getString("actorRole") ?: "system",
+        type = getString("type") ?: "order_event",
+        fromStatus = getString("fromStatus") ?: "",
+        toStatus = getString("toStatus") ?: "",
+        message = getString("message") ?: "",
+        sortIndex = getLong("__storeIndex") ?: 0
     )
 }
 
@@ -1185,21 +1700,37 @@ private fun orderLines(rawItems: Any?): List<OrderLine> {
     val items = rawItems as? List<*> ?: return emptyList()
     return items.mapNotNull { raw ->
         val item = raw as? Map<*, *> ?: return@mapNotNull null
-        val name = item["name"] as? String ?: return@mapNotNull null
+        val name = item["name"] as? String
+            ?: item["title"] as? String
+            ?: item["productName"] as? String
+            ?: return@mapNotNull null
+        val quantity = item["quantity"].toLongPrice().coerceAtLeast(1)
+        val price = item["price"].toLongPrice().ifZero { item["unitPrice"].toLongPrice() }
         OrderLine(
             name = name,
-            quantity = item["quantity"].toLongPrice(),
-            price = item["price"].toLongPrice(),
-            subtotal = item["subtotal"].toLongPrice()
+            quantity = quantity,
+            price = price,
+            subtotal = item["subtotal"].toLongPrice().ifZero { price * quantity }
         )
     }
 }
 
-private fun Map<*, *>?.addressText(): String {
-    if (this == null) return ""
+private fun firstAddressText(vararg values: Any?): String {
+    return values.firstNotNullOfOrNull { value ->
+        when (value) {
+            is String -> value.takeIf { it.isNotBlank() }
+            is Map<*, *> -> value.addressText().takeIf { it.isNotBlank() }
+            else -> null
+        }
+    }.orEmpty()
+}
+
+private fun Map<*, *>.addressText(): String {
     return listOfNotNull(
         this["recipient"] as? String,
+        this["name"] as? String,
         this["line"] as? String,
+        this["street"] as? String,
         this["city"] as? String
     ).filter { it.isNotBlank() }.joinToString(", ")
 }
@@ -1244,6 +1775,35 @@ private fun Any?.toLongPrice(): Long {
     }
 }
 
+private inline fun Long.ifZero(defaultValue: () -> Long): Long {
+    return if (this == 0L) defaultValue() else this
+}
+
+private fun String.canMoveSellerOrderTo(nextStatus: String, buyerStatus: String): Boolean {
+    if (this == nextStatus) return true
+    if (buyerStatus in setOf("completed", "refunded", "cancelled", "seller_rejected")) return false
+    return when (this) {
+        "pending_acceptance" -> nextStatus in setOf("accepted", "rejected", "cancelled")
+        "accepted" -> nextStatus in setOf("packed", "cancelled")
+        "packed" -> nextStatus in setOf("warehouse_transfer", "cancelled")
+        "warehouse_transfer" -> nextStatus in setOf("logistics_handover", "cancelled")
+        "ready_to_ship" -> nextStatus in setOf("logistics_handover", "cancelled")
+        "logistics_handover" -> nextStatus in setOf("shipped", "cancelled")
+        "shipped" -> nextStatus == "delivered"
+        "return_requested" -> nextStatus == "refunded"
+        else -> false
+    }
+}
+
+private fun String.canMoveBuyerOrderTo(nextStatus: String): Boolean {
+    if (this == nextStatus) return true
+    return when (this) {
+        "pending_seller_acceptance", "seller_accepted" -> nextStatus == "cancelled"
+        "delivered" -> nextStatus in setOf("completed", "return_requested")
+        else -> false
+    }
+}
+
 private fun Map<String, String>.toBuyerVisibleOrderStatus(): String {
     val statuses = values.toList()
     if (statuses.isEmpty() || statuses.any { it == "pending_acceptance" }) return "pending_seller_acceptance"
@@ -1253,9 +1813,10 @@ private fun Map<String, String>.toBuyerVisibleOrderStatus(): String {
     if (statuses.any { it == "rejected" }) return "seller_rejected"
     val rank = statuses.minOf { it.fulfillmentRank() }
     return when (rank) {
-        5 -> "delivered"
-        4 -> "shipped"
-        3 -> "ready_to_ship"
+        6 -> "delivered"
+        5 -> "shipped"
+        4 -> "logistics_handover"
+        3 -> "warehouse_transfer"
         2 -> "packed"
         else -> "seller_accepted"
     }
@@ -1263,9 +1824,10 @@ private fun Map<String, String>.toBuyerVisibleOrderStatus(): String {
 
 private fun String.fulfillmentRank(): Int {
     return when (this) {
-        "delivered" -> 5
-        "shipped" -> 4
-        "ready_to_ship" -> 3
+        "delivered" -> 6
+        "shipped" -> 5
+        "logistics_handover", "ready_to_ship" -> 4
+        "warehouse_transfer" -> 3
         "packed" -> 2
         "accepted" -> 1
         else -> 0

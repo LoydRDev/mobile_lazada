@@ -24,7 +24,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="24dp"
                 android:text="Create Account"
-                android:textColor="@color/lazada_blue"
+                android:textColor="@android:color/white"
                 android:textSize="30sp"
                 android:textStyle="bold" />
 
@@ -34,7 +34,7 @@
                 android:layout_marginStart="24dp"
                 android:layout_marginTop="8dp"
                 android:text="Shop with your Lazada PH profile"
-                android:textColor="@color/lazada_blue"
+                android:textColor="@android:color/white"
                 android:textSize="16sp" />
         </LinearLayout>
 

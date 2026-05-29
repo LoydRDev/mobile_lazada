@@ -10,7 +10,7 @@
     <LinearLayout
         android:id="@+id/order_tabs"
         android:layout_width="match_parent"
-        android:layout_height="48dp"
+        android:layout_height="52dp"
         android:background="@android:color/white"
         android:orientation="horizontal">
 
@@ -22,7 +22,7 @@
             android:gravity="center"
             android:text="To Pay"
             android:textColor="@color/text_muted"
-            android:textSize="13sp"
+            android:textSize="12sp"
             android:background="@android:color/transparent"
             android:paddingBottom="4dp" />
 
@@ -34,7 +34,7 @@
             android:gravity="center"
             android:text="To Ship"
             android:textColor="@color/lazada_pink"
-            android:textSize="13sp"
+            android:textSize="12sp"
             android:textStyle="bold"
             android:background="@android:color/transparent"
             android:paddingBottom="4dp" />
@@ -47,7 +47,20 @@
             android:gravity="center"
             android:text="To Receive"
             android:textColor="@color/text_muted"
-            android:textSize="13sp"
+            android:textSize="12sp"
+            android:textStyle="normal"
+            android:background="@android:color/transparent"
+            android:paddingBottom="4dp" />
+
+        <TextView
+            android:id="@+id/tab_completed"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="Order&#10;Completed"
+            android:textColor="@color/text_muted"
+            android:textSize="11sp"
             android:textStyle="normal"
             android:background="@android:color/transparent"
             android:paddingBottom="4dp" />
@@ -60,7 +73,7 @@
             android:gravity="center"
             android:text="Returns"
             android:textColor="@color/text_muted"
-            android:textSize="13sp"
+            android:textSize="12sp"
             android:textStyle="normal"
             android:background="@android:color/transparent"
             android:paddingBottom="4dp" />

@@ -2,7 +2,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/bg_login_shell"
+    android:background="@drawable/bg_seller_shell"
     android:orientation="vertical">
 
     <include layout="@layout/view_header_settings" />
@@ -22,7 +22,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="Open your seller shop"
-                android:textColor="@color/text_dark"
+                android:textColor="@color/lazada_blue"
                 android:textSize="26sp"
                 android:textStyle="bold" />
 
@@ -47,7 +47,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="58dp"
                 android:layout_marginTop="18dp"
-                android:background="@drawable/bg_pink_button"
+                android:background="@drawable/bg_seller_primary_button"
                 android:text="Create Seller Shop"
                 android:textAllCaps="false"
                 android:textColor="@android:color/white"

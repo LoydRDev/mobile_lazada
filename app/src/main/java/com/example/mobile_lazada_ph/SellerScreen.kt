@@ -2,6 +2,7 @@ package com.example.mobile_lazada_ph
 
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.text.InputType
 import android.view.View
 import android.view.ViewGroup
@@ -13,11 +14,13 @@ import android.widget.LinearLayout
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 
 // Screens: screen_seller_onboarding.xml, screen_seller_orders.xml,
 //          screen_seller_products.xml, screen_order_detail.xml (seller side)
 
 internal fun MainActivity.openSellerCenter() {
+    sellerCenterDirectMode = false
     store.loadSellerProfile { seller, error ->
         when {
             seller != null -> {
@@ -38,13 +41,17 @@ internal fun MainActivity.showSellerOnboarding() {
         onBack = ::returnToAccount
     )
     view.findViewById<View>(R.id.seller_register_submit).setOnClickListener {
-        val shopName = view.findViewById<EditText>(R.id.seller_shop_name).text.toString().trim()
-        val pickupAddress = view.findViewById<EditText>(R.id.seller_pickup_address).text.toString().trim()
-        val phone = view.findViewById<EditText>(R.id.seller_phone).text.toString().trim()
-        if (shopName.length < 2 || pickupAddress.length < 6 || phone.length < 8) {
-            Toast.makeText(this, "Enter shop name, pickup address, and phone.", Toast.LENGTH_SHORT).show()
-            return@setOnClickListener
-        }
+        val shopInput = view.findViewById<EditText>(R.id.seller_shop_name)
+        val pickupInput = view.findViewById<EditText>(R.id.seller_pickup_address)
+        val phoneInput = view.findViewById<EditText>(R.id.seller_phone)
+        listOf(shopInput, pickupInput, phoneInput).forEach { it.clearValidationError() }
+        if (!shopInput.requireMinimumLength("Enter your shop name.", 2)) return@setOnClickListener
+        if (!pickupInput.requireMinimumLength("Enter a complete pickup address.", 6)) return@setOnClickListener
+        if (!phoneInput.requirePhone("Enter a valid seller phone number.", minLength = 8)) return@setOnClickListener
+
+        val shopName = shopInput.text.toString().trim()
+        val pickupAddress = pickupInput.text.toString().trim()
+        val phone = phoneInput.text.toString().trim()
         store.registerSeller(shopName, pickupAddress, phone) { success, seller, error ->
             if (success && seller != null) {
                 currentSeller = seller
@@ -52,6 +59,52 @@ internal fun MainActivity.showSellerOnboarding() {
                 showSellerOrders()
             } else {
                 Toast.makeText(this, error ?: "Seller registration failed.", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+}
+
+internal fun MainActivity.showSellerProfileEdit() {
+    val seller = currentSeller
+    if (seller == null) {
+        openSellerCenter()
+        return
+    }
+
+    val view = showLayout(
+        layoutRes = R.layout.screen_seller_onboarding,
+        showBottomNavigation = false,
+        title = "Edit Shop Info",
+        onBack = ::showSellerOrders
+    )
+    val shopInput = view.findViewById<EditText>(R.id.seller_shop_name)
+    val pickupInput = view.findViewById<EditText>(R.id.seller_pickup_address)
+    val phoneInput = view.findViewById<EditText>(R.id.seller_phone)
+    val submitButton = view.findViewById<Button>(R.id.seller_register_submit)
+
+    shopInput.setText(seller.shopName)
+    pickupInput.setText(seller.pickupAddress)
+    phoneInput.setText(seller.phone)
+    submitButton.text = "Save Shop Info"
+
+    submitButton.setOnClickListener {
+        listOf(shopInput, pickupInput, phoneInput).forEach { it.clearValidationError() }
+        if (!shopInput.requireMinimumLength("Enter your shop name.", 2)) return@setOnClickListener
+        if (!pickupInput.requireMinimumLength("Enter a complete pickup address.", 6)) return@setOnClickListener
+        if (!phoneInput.requirePhone("Enter a valid seller phone number.", minLength = 8)) return@setOnClickListener
+
+        store.updateSellerProfile(
+            seller = seller,
+            shopName = shopInput.text.toString().trim(),
+            pickupAddress = pickupInput.text.toString().trim(),
+            phone = phoneInput.text.toString().trim()
+        ) { success, updatedSeller, error ->
+            if (success && updatedSeller != null) {
+                currentSeller = updatedSeller
+                Toast.makeText(this, "Shop information updated.", Toast.LENGTH_SHORT).show()
+                showSellerOrders()
+            } else {
+                Toast.makeText(this, error ?: "Shop update failed.", Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -67,7 +120,7 @@ internal fun MainActivity.showSellerOrders() {
         layoutRes = R.layout.screen_seller_orders,
         showBottomNavigation = false,
         title = "Seller Center",
-        onBack = ::returnToAccount
+        onBack = if (sellerCenterDirectMode) ::showLogin else ::returnToAccount
     )
     view.findViewById<View>(R.id.seller_products_button).setOnClickListener { showSellerProducts() }
     val ordersContainer = view.findViewById<LinearLayout>(R.id.seller_orders_container)
@@ -75,7 +128,7 @@ internal fun MainActivity.showSellerOrders() {
     ordersContainer.addView(sellerCenterHero(seller), cardParams())
     ordersContainer.addView(statusText("Loading incoming orders..."))
 
-    store.loadSellerOrders(seller.sellerId) { orders, error ->
+    activeStoreListeners.add(store.listenSellerOrders(seller.sellerId) { orders, error ->
         ordersContainer.removeAllViews()
         ordersContainer.addView(sellerCenterHero(seller), cardParams())
         ordersContainer.addView(sellerOrderSummaryCard(orders), cardParams())
@@ -87,7 +140,7 @@ internal fun MainActivity.showSellerOrders() {
                 ordersContainer.addView(sellerOrderCard(order), cardParams())
             }
         }
-    }
+    })
 }
 
 internal fun MainActivity.showSellerProducts() {
@@ -121,6 +174,18 @@ internal fun MainActivity.showSellerProducts() {
     }
 }
 
+internal fun MainActivity.showSellerProductEdit(product: Product) {
+    val view = showLayout(
+        layoutRes = R.layout.screen_seller_products,
+        showBottomNavigation = false,
+        title = "Edit Product",
+        onBack = ::showSellerProducts
+    )
+    val container = view.findViewById<LinearLayout>(R.id.seller_products_container)
+    container.removeAllViews()
+    container.addView(editProductCard(product), cardParams())
+}
+
 internal fun MainActivity.showSellerOrderDetail(order: SellerOrder) {
     val view = showLayout(
         layoutRes = R.layout.screen_order_detail,
@@ -128,6 +193,7 @@ internal fun MainActivity.showSellerOrderDetail(order: SellerOrder) {
         title = "Seller Order",
         onBack = ::showSellerOrders
     )
+    view.setBackgroundResource(R.drawable.bg_seller_shell)
     val detailContainer = view.findViewById<LinearLayout>(R.id.order_detail_container)
     val actions = view.findViewById<LinearLayout>(R.id.order_detail_actions)
     detailContainer.removeAllViews()
@@ -140,6 +206,7 @@ internal fun MainActivity.showSellerOrderDetail(order: SellerOrder) {
         "Cancellation" to order.cancellationStatus.workflowStatusLabel(),
         "Return/Refund" to order.returnStatus.workflowStatusLabel()
     )))
+    detailContainer.addView(sellerFlowRouteCard(order.status), cardParams())
     detailContainer.addView(sectionCard("Customer", listOf(
         "Name" to order.customerName,
         "Phone" to order.customerPhone,
@@ -148,19 +215,33 @@ internal fun MainActivity.showSellerOrderDetail(order: SellerOrder) {
     detailContainer.addView(sectionCard("Items", order.items.map {
         "${it.quantity}x ${it.name}" to it.subtotal.toPesoText()
     } + ("Total" to order.subtotal.toPesoText())), cardParams())
+    val historyContainer = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+    }
+    historyContainer.addView(statusText("Loading order history..."))
+    detailContainer.addView(historyContainer, cardParams())
+    activeStoreListeners.add(store.listenOrderEvents(order.orderId) { events, error ->
+        historyContainer.removeAllViews()
+        val sellerEvents = events.filter { it.sellerId.isBlank() || it.sellerId == order.sellerId }
+        when {
+            error != null -> historyContainer.addView(statusText(error))
+            sellerEvents.isEmpty() -> historyContainer.addView(statusText("No order history yet."))
+            else -> historyContainer.addView(orderHistoryCard(sellerEvents))
+        }
+    })
 
     if (order.status == "pending_acceptance") {
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         row.addView(actionButton("Reject", Color.rgb(132, 136, 148)) {
             updateSellerOrder(order, "rejected", returnToDetail = true)
         }, LinearLayout.LayoutParams(0, dp(52), 1f).apply { setMargins(0, 0, dp(8), 0) })
-        row.addView(actionButton("Accept", Color.rgb(232, 79, 136)) {
+        row.addView(actionButton("Approve", Color.rgb(40, 119, 240)) {
             updateSellerOrder(order, "accepted", returnToDetail = true)
         }, LinearLayout.LayoutParams(0, dp(52), 1f).apply { setMargins(dp(8), 0, 0, 0) })
         actions.addView(row)
     } else {
         order.status.nextSellerAction()?.let { (label, nextStatus) ->
-            actions.addView(actionButton(label, Color.rgb(232, 79, 136)) {
+            actions.addView(actionButton(label, Color.rgb(40, 119, 240)) {
                 updateSellerOrder(order, nextStatus, returnToDetail = true)
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)))
         }
@@ -173,7 +254,7 @@ internal fun MainActivity.showSellerOrderDetail(order: SellerOrder) {
         })
     }
     if (order.returnStatus == "requested" || order.status == "return_requested") {
-        actions.addView(actionButton("Approve Refund", Color.rgb(232, 79, 136)) {
+        actions.addView(actionButton("Approve Refund", Color.rgb(40, 119, 240)) {
             updateSellerOrder(order, "refunded", returnToDetail = true)
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)).apply {
             setMargins(0, dp(10), 0, 0)
@@ -208,18 +289,60 @@ internal fun MainActivity.sellerOrderCard(order: SellerOrder): View {
         actionsRow.addView(actionButton("Reject", Color.rgb(132, 136, 148)) {
             updateSellerOrder(order, "rejected")
         }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { setMargins(0, 0, dp(8), 0) })
-        actionsRow.addView(actionButton("Accept", Color.rgb(232, 79, 136)) {
+        actionsRow.addView(actionButton("Approve", Color.rgb(40, 119, 240)) {
             updateSellerOrder(order, "accepted")
         }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { setMargins(dp(8), 0, 0, 0) })
         card.addView(actionsRow)
     } else {
         order.status.nextSellerAction()?.let { (label, nextStatus) ->
-            card.addView(actionButton(label, Color.rgb(232, 79, 136)) {
+            card.addView(actionButton(label, Color.rgb(40, 119, 240)) {
                 updateSellerOrder(order, nextStatus)
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)).apply {
                 setMargins(0, dp(10), 0, 0)
             })
         }
+    }
+    return card
+}
+
+internal fun MainActivity.sellerFlowRouteCard(status: String): View {
+    val route = listOf(
+        "pending_acceptance" to "To approve",
+        "accepted" to "To pack",
+        "packed" to "Marked as packed",
+        "warehouse_transfer" to "Transfer to warehouse",
+        "logistics_handover" to "Deliver to logistics 3rd party",
+        "shipped" to "Shipped",
+        "delivered" to "Delivered"
+    )
+    val activeIndex = route.indexOfFirst { it.first == status }.coerceAtLeast(0)
+    val card = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = cardBackground()
+        setPadding(dp(16), dp(14), dp(16), dp(14))
+    }
+    card.addView(TextView(this).apply {
+        text = "Seller Flow Route"
+        setTextColor(Color.rgb(26, 28, 36))
+        textSize = 18f
+        typeface = android.graphics.Typeface.DEFAULT_BOLD
+    })
+    route.forEachIndexed { index, (_, label) ->
+        val isActive = index == activeIndex
+        val isDone = index < activeIndex
+        card.addView(TextView(this).apply {
+            text = "${if (isDone) "[x]" else if (isActive) "[>]" else "[ ]"}  $label"
+            setTextColor(
+                when {
+                    isActive -> Color.rgb(40, 119, 240)
+                    isDone -> Color.rgb(40, 119, 240)
+                    else -> Color.rgb(132, 136, 148)
+                }
+            )
+            textSize = 15f
+            typeface = if (isActive) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT
+            setPadding(0, dp(8), 0, 0)
+        })
     }
     return card
 }
@@ -262,11 +385,21 @@ internal fun MainActivity.sellerCenterHero(seller: SellerProfile): View {
         })
     }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
     top.addView(TextView(this).apply {
-        text = "More Data >"
-        setTextColor(Color.rgb(132, 136, 148))
+        text = "Edit Shop >"
+        setTextColor(Color.rgb(40, 119, 240))
         textSize = 14f
+        typeface = android.graphics.Typeface.DEFAULT_BOLD
+        setPadding(dp(8), dp(8), 0, dp(8))
+        setOnClickListener { showSellerProfileEdit() }
     })
     card.addView(top)
+
+    card.addView(TextView(this).apply {
+        text = "Pickup: ${seller.pickupAddress.ifBlank { "No pickup address" }}\nPhone: ${seller.phone.ifBlank { "No seller phone" }}"
+        setTextColor(Color.rgb(80, 84, 96))
+        textSize = 14f
+        setPadding(0, dp(14), 0, 0)
+    })
 
     val metrics = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
@@ -314,7 +447,7 @@ internal fun MainActivity.sellerOrderSummaryCard(orders: List<SellerOrder>): Vie
     }
     val buckets = listOf(
         "To Process" to orders.count { it.status == "pending_acceptance" },
-        "Shipping" to orders.count { it.status in setOf("accepted", "packed", "ready_to_ship", "shipped") },
+        "Shipping" to orders.count { it.status in setOf("accepted", "packed", "warehouse_transfer", "logistics_handover", "ready_to_ship", "shipped") },
         "Return" to orders.count { it.returnStatus != "none" || it.status == "return_requested" },
         "Review" to orders.count { it.status == "delivered" }
     )
@@ -404,11 +537,17 @@ internal fun MainActivity.addProductCard(seller: SellerProfile): View {
         setBackgroundResource(R.drawable.bg_seller_card)
         setPadding(0, 0, 0, 0)
     }
-    card.addView(sellerProductImageSection())
+    val selectedImageUris = mutableListOf<Uri>()
+    card.addView(sellerProductImageSection(selectedImageUris))
     val nameInput = sellerInlineInput(card, "Product Name(English)", "Ex.Nikon Coolpix A300 Digital Camera", required = true)
-    val tagInput = sellerInlineInput(card, "Category", "Set", required = true)
+    val tagInput = sellerInlineInput(card, "Category", "Set", required = true).apply {
+        isFocusable = false
+        isCursorVisible = false
+        setOnClickListener { showSellerCategoryPicker(this) }
+    }
     val brandInput = sellerInlineInput(card, "Brand", "No Brand")
-    val variantsInput = sellerInlineInput(card, "Variants", "Add Variations")
+    val variants = mutableListOf<String>()
+    card.addView(sellerVariantsSection(variants))
     val priceInput = sellerInlineInput(card, "Price(PHP)", "PHP", required = true, type = InputType.TYPE_CLASS_NUMBER)
     val stockInput = sellerInlineInput(card, "Stock", "0", required = true, type = InputType.TYPE_CLASS_NUMBER)
     card.addView(sellerSwitchRow("Availability", true))
@@ -455,25 +594,123 @@ internal fun MainActivity.addProductCard(seller: SellerProfile): View {
         setTextColor(Color.WHITE)
         setBackgroundResource(R.drawable.bg_seller_primary_button)
         setOnClickListener {
-        val name = nameInput.text.toString().trim()
-        val price = priceInput.text.toString().trim().toLongOrNull() ?: 0
-        val stock = stockInput.text.toString().trim().toLongOrNull() ?: 0
-        val tag = tagInput.text.toString().trim()
-        val brand = brandInput.text.toString().trim()
-        val description = descriptionInput.text.toString().trim()
-        val variants = variantsInput.text.toString().split(",").map { it.trim() }.filter { it.isNotBlank() }
-        if (name.length < 2 || tag.isBlank() || price <= 0 || stock < 0) {
-            Toast.makeText(this@addProductCard, "Complete product name, category, price, and stock.", Toast.LENGTH_SHORT).show()
-            return@setOnClickListener
-        }
-        store.saveSellerProduct(seller.sellerId, SellerProductForm(name, price, stock, brand.ifBlank { tag }, description, variants)) { success, error ->
-            if (success) {
-                Toast.makeText(this@addProductCard, "Product published.", Toast.LENGTH_SHORT).show()
-                showSellerProducts()
-            } else {
-                Toast.makeText(this@addProductCard, error ?: "Product save failed.", Toast.LENGTH_LONG).show()
+            listOf(nameInput, tagInput, priceInput, stockInput, descriptionInput).forEach { it.clearValidationError() }
+            if (!nameInput.requireMinimumLength("Enter the product name.", 2)) return@setOnClickListener
+            if (!tagInput.requireMinimumLength("Select a product category.", 1)) return@setOnClickListener
+            if (!priceInput.requirePositiveLong("Enter a price greater than zero.")) return@setOnClickListener
+            if (!stockInput.requireNonNegativeLong("Enter available stock, or 0 if unavailable.")) return@setOnClickListener
+
+            val name = nameInput.text.toString().trim()
+            val price = priceInput.text.toString().trim().toLongOrNull() ?: 0
+            val stock = stockInput.text.toString().trim().toLongOrNull() ?: 0
+            val tag = tagInput.text.toString().trim()
+            val brand = brandInput.text.toString().trim()
+            val description = descriptionInput.text.toString().trim()
+            val imageUri = selectedImageUris.firstOrNull()?.toString().orEmpty()
+            store.saveSellerProduct(seller.sellerId, SellerProductForm(name, price, stock, brand.ifBlank { tag }, description, variants.toList(), imageUri)) { success, error ->
+                if (success) {
+                    Toast.makeText(this@addProductCard, "Product published.", Toast.LENGTH_SHORT).show()
+                    showSellerProducts()
+                } else {
+                    Toast.makeText(this@addProductCard, error ?: "Product save failed.", Toast.LENGTH_LONG).show()
+                }
             }
         }
+    }, LinearLayout.LayoutParams(0, dp(58), 1f).apply { setMargins(dp(8), 0, 0, 0) })
+    root.addView(actions)
+    return root
+}
+
+internal fun MainActivity.editProductCard(product: Product): View {
+    val root = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+    }
+
+    val card = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setBackgroundResource(R.drawable.bg_seller_card)
+        setPadding(0, 0, 0, 0)
+    }
+    val selectedImageUris = product.imageUrl
+        ?.takeIf { it.startsWith("content://") || it.startsWith("file://") }
+        ?.let { mutableListOf(Uri.parse(it)) }
+        ?: mutableListOf()
+    card.addView(sellerProductImageSection(selectedImageUris))
+
+    val nameInput = sellerInlineInput(card, "Product Name(English)", "Product name", required = true).apply {
+        setText(product.title)
+    }
+    val tagInput = sellerInlineInput(card, "Category", "Set", required = true).apply {
+        setText(product.tag)
+        isFocusable = false
+        isCursorVisible = false
+        setOnClickListener { showSellerCategoryPicker(this) }
+    }
+    val brandInput = sellerInlineInput(card, "Brand", "No Brand").apply {
+        setText(product.tag)
+    }
+    val variants = product.variants.toMutableList()
+    card.addView(sellerVariantsSection(variants))
+    val priceInput = sellerInlineInput(card, "Price(PHP)", "PHP", required = true, type = InputType.TYPE_CLASS_NUMBER).apply {
+        setText(product.priceValue.toString())
+    }
+    val stockInput = sellerInlineInput(card, "Stock", "0", required = true, type = InputType.TYPE_CLASS_NUMBER).apply {
+        setText(product.stock.toString())
+    }
+    card.addView(sellerSwitchRow("Availability", product.stock > 0))
+    root.addView(card, cardParams())
+
+    val logistics = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setBackgroundResource(R.drawable.bg_seller_card)
+    }
+    val descriptionInput = sellerInlineInput(logistics, "Description", "Set").apply {
+        setText(product.description)
+    }
+    root.addView(logistics, cardParams())
+
+    val actions = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        setPadding(0, dp(8), 0, 0)
+    }
+    actions.addView(Button(this).apply {
+        text = "Cancel"
+        isAllCaps = false
+        textSize = 17f
+        typeface = android.graphics.Typeface.DEFAULT_BOLD
+        setTextColor(Color.rgb(40, 119, 240))
+        setBackgroundResource(R.drawable.bg_seller_outline_button)
+        setOnClickListener { showSellerProducts() }
+    }, LinearLayout.LayoutParams(0, dp(58), 1f).apply { setMargins(0, 0, dp(8), 0) })
+    actions.addView(Button(this).apply {
+        text = "Save Changes"
+        isAllCaps = false
+        textSize = 17f
+        typeface = android.graphics.Typeface.DEFAULT_BOLD
+        setTextColor(Color.WHITE)
+        setBackgroundResource(R.drawable.bg_seller_primary_button)
+        setOnClickListener {
+            listOf(nameInput, tagInput, priceInput, stockInput, descriptionInput).forEach { it.clearValidationError() }
+            if (!nameInput.requireMinimumLength("Enter the product name.", 2)) return@setOnClickListener
+            if (!tagInput.requireMinimumLength("Select a product category.", 1)) return@setOnClickListener
+            if (!priceInput.requirePositiveLong("Enter a price greater than zero.")) return@setOnClickListener
+            if (!stockInput.requireNonNegativeLong("Enter available stock, or 0 if unavailable.")) return@setOnClickListener
+
+            val name = nameInput.text.toString().trim()
+            val price = priceInput.text.toString().trim().toLongOrNull() ?: 0
+            val stock = stockInput.text.toString().trim().toLongOrNull() ?: 0
+            val tag = tagInput.text.toString().trim()
+            val brand = brandInput.text.toString().trim()
+            val description = descriptionInput.text.toString().trim()
+            val imageUri = selectedImageUris.firstOrNull()?.toString() ?: product.imageUrl.orEmpty()
+            store.updateSellerProduct(product.documentId, SellerProductForm(name, price, stock, brand.ifBlank { tag }, description, variants.toList(), imageUri)) { success, error ->
+                if (success) {
+                    Toast.makeText(this@editProductCard, "Product updated.", Toast.LENGTH_SHORT).show()
+                    showSellerProducts()
+                } else {
+                    Toast.makeText(this@editProductCard, error ?: "Product update failed.", Toast.LENGTH_LONG).show()
+                }
+            }
         }
     }, LinearLayout.LayoutParams(0, dp(58), 1f).apply { setMargins(dp(8), 0, 0, 0) })
     root.addView(actions)
@@ -488,7 +725,7 @@ internal fun MainActivity.sellerWarningCard(): View {
         setPadding(dp(14), dp(12), dp(14), dp(12))
         addView(TextView(context).apply {
             text = "!"
-            setTextColor(Color.rgb(245, 165, 45))
+            setTextColor(Color.rgb(40, 119, 240))
             textSize = 20f
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             gravity = android.view.Gravity.CENTER
@@ -501,8 +738,159 @@ internal fun MainActivity.sellerWarningCard(): View {
     }
 }
 
-internal fun MainActivity.sellerProductImageSection(): View {
-    var imageCount = 0
+internal fun MainActivity.showSellerCategoryPicker(target: EditText) {
+    Toast.makeText(this, "Loading categories...", Toast.LENGTH_SHORT).show()
+    store.loadProductCategories { categories, error ->
+        when {
+            error != null -> Toast.makeText(this, error, Toast.LENGTH_LONG).show()
+            categories.isEmpty() -> Toast.makeText(this, "No categories found.", Toast.LENGTH_SHORT).show()
+            else -> {
+                val labels = categories.map { category ->
+                    if (category.subcategories.isEmpty()) category.name else "${category.name} (${category.subcategories.size})"
+                }.toTypedArray()
+                AlertDialog.Builder(this)
+                    .setTitle("Select Category")
+                    .setItems(labels) { _, index ->
+                        val category = categories[index]
+                        if (category.subcategories.isEmpty()) {
+                            target.setText(category.name)
+                        } else {
+                            showSellerSubcategoryPicker(target, category)
+                        }
+                    }
+                    .show()
+            }
+        }
+    }
+}
+
+internal fun MainActivity.showSellerSubcategoryPicker(target: EditText, category: ProductCategory) {
+    val subcategoryLabels = category.subcategories.toTypedArray()
+    AlertDialog.Builder(this)
+        .setTitle(category.name)
+        .setItems(subcategoryLabels) { _, index ->
+            target.setText("${category.name} > ${category.subcategories[index]}")
+        }
+        .setNegativeButton("Use Category") { _, _ ->
+            target.setText(category.name)
+        }
+        .show()
+}
+
+internal fun MainActivity.sellerVariantsSection(variants: MutableList<String>): View {
+    val section = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(16), dp(14), dp(16), dp(14))
+    }
+    val list = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+    }
+    val input = EditText(this).apply {
+        hint = "Add variant, e.g. Red, XL, 128GB"
+        inputType = InputType.TYPE_CLASS_TEXT
+        textSize = 15f
+        setTextColor(Color.rgb(26, 28, 36))
+        setHintTextColor(Color.rgb(132, 136, 148))
+        setPadding(dp(12), 0, dp(12), 0)
+        background = GradientDrawable().apply {
+            setColor(Color.WHITE)
+            setStroke(dp(1), Color.rgb(231, 234, 240))
+            cornerRadius = dp(8).toFloat()
+        }
+    }
+
+    fun renderVariants() {
+        list.removeAllViews()
+        if (variants.isEmpty()) {
+            list.addView(TextView(this).apply {
+                text = "No variants added"
+                setTextColor(Color.rgb(132, 136, 148))
+                textSize = 13f
+                setPadding(0, dp(8), 0, 0)
+            })
+            return
+        }
+        variants.forEachIndexed { index, variant ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                background = GradientDrawable().apply {
+                    setColor(Color.rgb(243, 247, 255))
+                    setStroke(dp(1), Color.rgb(210, 222, 245))
+                    cornerRadius = dp(8).toFloat()
+                }
+                setPadding(dp(12), 0, dp(8), 0)
+            }
+            row.addView(TextView(this).apply {
+                text = variant
+                setTextColor(Color.rgb(45, 71, 120))
+                textSize = 15f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(TextView(this).apply {
+                text = "Remove"
+                setTextColor(Color.rgb(220, 72, 85))
+                textSize = 13f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                setPadding(dp(10), dp(8), dp(4), dp(8))
+                setOnClickListener {
+                    variants.removeAt(index)
+                    renderVariants()
+                }
+            })
+            list.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)).apply {
+                setMargins(0, dp(8), 0, 0)
+            })
+        }
+    }
+
+    section.addView(TextView(this).apply {
+        text = "Variants"
+        setTextColor(Color.rgb(26, 28, 36))
+        textSize = 18f
+    })
+    val addRow = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = android.view.Gravity.CENTER_VERTICAL
+        setPadding(0, dp(10), 0, 0)
+    }
+    addRow.addView(input, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
+        setMargins(0, 0, dp(8), 0)
+    })
+    addRow.addView(Button(this).apply {
+        text = "Add"
+        isAllCaps = false
+        textSize = 14f
+        typeface = android.graphics.Typeface.DEFAULT_BOLD
+        setTextColor(Color.WHITE)
+        setBackgroundResource(R.drawable.bg_seller_primary_button)
+        setOnClickListener {
+            val nextVariant = input.text.toString().trim()
+            when {
+                nextVariant.isBlank() -> {
+                    input.error = "Enter a variant first."
+                    input.requestFocus()
+                }
+                variants.any { it.equals(nextVariant, ignoreCase = true) } -> {
+                    input.error = "Variant already added."
+                    input.requestFocus()
+                }
+                else -> {
+                    input.clearValidationError()
+                    variants.add(nextVariant)
+                    input.text?.clear()
+                    renderVariants()
+                }
+            }
+        }
+    }, LinearLayout.LayoutParams(dp(82), dp(48)))
+    section.addView(addRow)
+    section.addView(list)
+    renderVariants()
+    return section
+}
+
+internal fun MainActivity.sellerProductImageSection(selectedImageUris: MutableList<Uri>): View {
     val section = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(16), dp(16), dp(16), dp(16))
@@ -517,14 +905,18 @@ internal fun MainActivity.sellerProductImageSection(): View {
     }
 
     fun renderSlots() {
-        title.text = "Product Image ($imageCount/8) *"
+        title.text = "Product Image (${selectedImageUris.size}/8) *"
         slots.removeAllViews()
-        repeat(imageCount) { index ->
+        selectedImageUris.forEachIndexed { index, uri ->
             slots.addView(FrameLayout(this).apply {
                 background = GradientDrawable().apply {
-                    setColor(Color.rgb(230 - index * 10, 236, 246))
+                    setColor(Color.rgb(230, 236, 246))
                     cornerRadius = dp(8).toFloat()
                 }
+                addView(ImageView(context).apply {
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    setImageURI(uri)
+                }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
                 addView(TextView(context).apply {
                     text = if (index == 0) "Cover\nImage" else "Image ${index + 1}"
                     setTextColor(Color.WHITE)
@@ -543,7 +935,7 @@ internal fun MainActivity.sellerProductImageSection(): View {
                         setColor(Color.rgb(220, 72, 85))
                     }
                     setOnClickListener {
-                        imageCount = (imageCount - 1).coerceAtLeast(0)
+                        selectedImageUris.removeAt(index)
                         renderSlots()
                     }
                 }, FrameLayout.LayoutParams(dp(24), dp(24), android.view.Gravity.TOP or android.view.Gravity.END))
@@ -558,8 +950,11 @@ internal fun MainActivity.sellerProductImageSection(): View {
             gravity = android.view.Gravity.CENTER
             setBackgroundResource(R.drawable.bg_seller_upload_slot)
             setOnClickListener {
-                imageCount = (imageCount + 1).coerceAtMost(8)
-                renderSlots()
+                pickProductImages { uris ->
+                    val remainingSlots = 8 - selectedImageUris.size
+                    selectedImageUris.addAll(uris.take(remainingSlots))
+                    renderSlots()
+                }
             }
         }, LinearLayout.LayoutParams(dp(74), dp(74)))
     }
@@ -668,27 +1063,39 @@ internal fun MainActivity.sellerProductCard(product: Product): View {
     }
     card.addView(orderHeader(product.title, product.price))
     card.addView(orderDetail("${product.tag}  Sold: ${product.sold}"))
+    card.addView(orderDetail(product.description.ifBlank { "No description yet." }))
     val stockInput = formInput("Stock", InputType.TYPE_CLASS_NUMBER).apply {
         setText(product.stock.toString())
     }
     card.addView(stockInput)
-    card.addView(actionButton("Save Stock", Color.rgb(232, 79, 136)) {
-        val nextStock = stockInput.text.toString().trim().toLongOrNull()
-        if (nextStock == null) {
-            Toast.makeText(this, "Enter a stock quantity.", Toast.LENGTH_SHORT).show()
-            return@actionButton
-        }
-        store.updateSellerProductStock(product.documentId, nextStock) { success, error ->
-            if (success) {
-                Toast.makeText(this, "Stock updated.", Toast.LENGTH_SHORT).show()
-                showSellerProducts()
-            } else {
-                Toast.makeText(this, error ?: "Stock update failed.", Toast.LENGTH_LONG).show()
-            }
-        }
-    }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)).apply {
-        setMargins(0, dp(8), 0, 0)
+    val actions = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        setPadding(0, dp(8), 0, 0)
+    }
+    actions.addView(actionButton("Edit", Color.rgb(40, 119, 240)) {
+        showSellerProductEdit(product)
+    }, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
+        setMargins(0, 0, dp(8), 0)
     })
+    actions.addView(actionButton("Save Stock", Color.rgb(40, 119, 240)) {
+            val nextStock = stockInput.text.toString().trim().toLongOrNull()
+            if (nextStock == null) {
+                stockInput.error = "Enter a stock quantity."
+                stockInput.requestFocus()
+                return@actionButton
+            }
+            store.updateSellerProductStock(product.documentId, nextStock) { success, error ->
+                if (success) {
+                    Toast.makeText(this, "Stock updated.", Toast.LENGTH_SHORT).show()
+                    showSellerProducts()
+                } else {
+                    Toast.makeText(this, error ?: "Stock update failed.", Toast.LENGTH_LONG).show()
+                }
+            }
+        }, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
+            setMargins(dp(8), 0, 0, 0)
+        })
+    card.addView(actions)
     return card
 }
 

@@ -184,6 +184,11 @@ internal fun MainActivity.productImage(product: Product): View {
 }
 
 internal fun MainActivity.loadImage(url: String, imageView: ImageView) {
+    if (url.startsWith("content://") || url.startsWith("file://")) {
+        imageView.setImageURI(android.net.Uri.parse(url))
+        return
+    }
+
     Thread {
         val bitmap = runCatching {
             java.net.URL(url).openStream().use { BitmapFactory.decodeStream(it) }

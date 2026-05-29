@@ -3,7 +3,6 @@ package com.example.mobile_lazada_ph
 import android.view.View
 import android.widget.EditText
 import android.widget.TextView
-import android.widget.Toast
 
 // Screens: screen_address_book.xml, screen_address_edit.xml
 
@@ -26,27 +25,32 @@ internal fun MainActivity.showAddressEdit() {
         title = "Add New Address",
         onBack = ::showAddressBook
     )
-    view.findViewById<EditText>(R.id.address_recipient).setText(store.address.recipient)
-    view.findViewById<EditText>(R.id.address_phone).setText(store.address.phone)
-    view.findViewById<EditText>(R.id.address_line).setText(store.address.line)
-    view.findViewById<EditText>(R.id.address_city).setText(store.address.city)
-    view.findViewById<EditText>(R.id.address_category).setText(store.address.category)
+    val recipientInput = view.findViewById<EditText>(R.id.address_recipient)
+    val phoneInput = view.findViewById<EditText>(R.id.address_phone)
+    val lineInput = view.findViewById<EditText>(R.id.address_line)
+    val cityInput = view.findViewById<EditText>(R.id.address_city)
+    val categoryInput = view.findViewById<EditText>(R.id.address_category)
+
+    recipientInput.setText(store.address.recipient)
+    phoneInput.setText(store.address.phone)
+    lineInput.setText(store.address.line)
+    cityInput.setText(store.address.city)
+    categoryInput.setText(store.address.category)
     view.findViewById<View>(R.id.address_save).setOnClickListener {
+        listOf(recipientInput, phoneInput, lineInput, cityInput, categoryInput).forEach { it.clearValidationError() }
+        if (!recipientInput.requireMinimumLength("Enter the recipient name.", 2)) return@setOnClickListener
+        if (!phoneInput.requirePhone("Enter a valid phone number.", minLength = 8)) return@setOnClickListener
+        if (!lineInput.requireMinimumLength("Enter the street, house, or building details.", 6)) return@setOnClickListener
+        if (!cityInput.requireMinimumLength("Enter the city or barangay.", 2)) return@setOnClickListener
+
         val nextAddress = DeliveryAddress(
-            recipient = view.findViewById<EditText>(R.id.address_recipient).text.toString().trim(),
-            phone = view.findViewById<EditText>(R.id.address_phone).text.toString().trim(),
-            line = view.findViewById<EditText>(R.id.address_line).text.toString().trim(),
-            city = view.findViewById<EditText>(R.id.address_city).text.toString().trim(),
-            category = view.findViewById<EditText>(R.id.address_category).text.toString().trim().ifBlank { "HOME" }
+            recipient = recipientInput.text.toString().trim(),
+            phone = phoneInput.text.toString().trim(),
+            line = lineInput.text.toString().trim(),
+            city = cityInput.text.toString().trim(),
+            category = categoryInput.text.toString().trim().ifBlank { "HOME" }
         )
-        if (nextAddress.recipient.length < 2 || nextAddress.phone.length < 8 ||
-            nextAddress.line.length < 6 || nextAddress.city.length < 2
-        ) {
-            Toast.makeText(this, "Complete recipient, phone, street, and city.", Toast.LENGTH_SHORT).show()
-            return@setOnClickListener
-        }
         store.saveAddress(nextAddress)
-        Toast.makeText(this, "Address saved", Toast.LENGTH_SHORT).show()
         showAddressBook()
     }
 }

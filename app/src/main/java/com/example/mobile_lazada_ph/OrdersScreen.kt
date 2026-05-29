@@ -21,7 +21,7 @@ internal fun MainActivity.showBuyerOrders() {
     ordersContainer.removeAllViews()
     ordersContainer.addView(statusText("Loading order status..."))
 
-    store.loadBuyerOrders { orders, error ->
+    activeStoreListeners.add(store.listenBuyerOrders { orders, error ->
         ordersContainer.removeAllViews()
         when {
             error != null -> ordersContainer.addView(statusText(error))
@@ -30,7 +30,7 @@ internal fun MainActivity.showBuyerOrders() {
                 ordersContainer.addView(buyerOrderCard(order), cardParams())
             }
         }
-    }
+    })
 }
 
 internal fun MainActivity.showToPayOrders() {
@@ -53,7 +53,7 @@ internal fun MainActivity.showToShipOrders() {
         title = "To Ship",
         emptyMessage = "No orders waiting for seller shipment.",
         filter = { order ->
-            order.status in setOf("pending_seller_acceptance", "seller_accepted", "packed", "ready_to_ship")
+            order.status in setOf("pending_seller_acceptance", "seller_accepted", "packed", "warehouse_transfer", "logistics_handover", "ready_to_ship")
         }
     )
 }
@@ -65,7 +65,7 @@ internal fun MainActivity.showToReceiveOrders() {
         title = "To Receive",
         emptyMessage = "No orders currently out for delivery.",
         filter = { order ->
-            order.status in setOf("ready_to_ship", "shipped")
+            order.status in setOf("logistics_handover", "ready_to_ship", "shipped")
         }
     )
 }
@@ -80,6 +80,33 @@ internal fun MainActivity.showReturnOrders() {
             order.returnStatus != "none" || order.status in setOf("return_requested", "refunded")
         }
     )
+}
+
+internal fun MainActivity.showCompletedOrders() {
+    val view = showLayout(
+        layoutRes = R.layout.screen_completed_orders,
+        showBottomNavigation = false,
+        title = "Order Completed",
+        onBack = ::returnToAccount
+    )
+    bindOrderTabs(view)
+    val ordersContainer = view.findViewById<LinearLayout>(R.id.completed_orders_container)
+    ordersContainer.removeAllViews()
+    ordersContainer.addView(statusText("Loading completed orders..."))
+
+    activeStoreListeners.add(store.listenBuyerOrders { orders, error ->
+        val completedOrders = orders.filter { order ->
+            order.status == "completed" || (order.status == "delivered" && order.returnStatus == "none")
+        }
+        ordersContainer.removeAllViews()
+        when {
+            error != null -> ordersContainer.addView(statusText(error))
+            completedOrders.isEmpty() -> ordersContainer.addView(statusText("No completed order transactions yet."))
+            else -> completedOrders.forEach { order ->
+                ordersContainer.addView(buyerOrderCard(order), cardParams())
+            }
+        }
+    })
 }
 
 private fun MainActivity.showOrderBucket(
@@ -101,7 +128,7 @@ private fun MainActivity.showOrderBucket(
     ordersContainer.removeAllViews()
     ordersContainer.addView(statusText("Loading $title orders..."))
 
-    store.loadBuyerOrders { orders, error ->
+    activeStoreListeners.add(store.listenBuyerOrders { orders, error ->
         val filteredOrders = orders.filter(filter)
         ordersContainer.removeAllViews()
         when {
@@ -111,13 +138,14 @@ private fun MainActivity.showOrderBucket(
                 ordersContainer.addView(buyerOrderCard(order), cardParams())
             }
         }
-    }
+    })
 }
 
 private fun MainActivity.bindOrderTabs(view: View) {
     view.findViewById<View?>(R.id.tab_to_pay)?.setOnClickListener { showToPayOrders() }
     view.findViewById<View?>(R.id.tab_to_ship)?.setOnClickListener { showToShipOrders() }
     view.findViewById<View?>(R.id.tab_to_receive)?.setOnClickListener { showToReceiveOrders() }
+    view.findViewById<View?>(R.id.tab_completed)?.setOnClickListener { showCompletedOrders() }
     view.findViewById<View?>(R.id.tab_returns)?.setOnClickListener { showReturnOrders() }
 }
 
@@ -157,6 +185,19 @@ internal fun MainActivity.showBuyerOrderDetail(order: BuyerOrder) {
         "Discount" to "-${order.discount.toPesoText()}",
         "Total" to order.total.toPesoText()
     )), cardParams())
+    val historyContainer = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+    }
+    historyContainer.addView(statusText("Loading order history..."))
+    detailContainer.addView(historyContainer, cardParams())
+    activeStoreListeners.add(store.listenOrderEvents(order.orderId) { events, error ->
+        historyContainer.removeAllViews()
+        when {
+            error != null -> historyContainer.addView(statusText(error))
+            events.isEmpty() -> historyContainer.addView(statusText("No order history yet."))
+            else -> historyContainer.addView(orderHistoryCard(events))
+        }
+    })
 
     if (order.status == "pending_seller_acceptance" || order.status == "seller_accepted") {
         actions.addView(actionButton("Cancel Order", Color.rgb(132, 136, 148)) {
@@ -164,6 +205,11 @@ internal fun MainActivity.showBuyerOrderDetail(order: BuyerOrder) {
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)))
     }
     if (order.status == "delivered" && order.returnStatus == "none") {
+        actions.addView(actionButton("Order Received", Color.rgb(40, 119, 240)) {
+            updateBuyerOrder(order, "completed")
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)).apply {
+            setMargins(0, 0, 0, dp(10))
+        })
         actions.addView(actionButton("Request Return/Refund", Color.rgb(232, 79, 136)) {
             updateBuyerOrder(order, "return_requested")
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)))
@@ -204,6 +250,14 @@ internal fun MainActivity.updateBuyerOrder(order: BuyerOrder, status: String) {
     }
 }
 
+private fun String.statusLabel(): String {
+    return when {
+        isBlank() -> "-"
+        startsWith("pending_") || this in setOf("seller_accepted", "seller_rejected") -> buyerStatusLabel()
+        else -> sellerStatusLabel()
+    }
+}
+
 internal fun MainActivity.trackingCard(status: String): View {
     val card = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
@@ -221,6 +275,23 @@ internal fun MainActivity.trackingCard(status: String): View {
         card.addView(timelineRow(label, index <= activeStep, index == activeStep))
     }
     return card
+}
+
+internal fun MainActivity.orderHistoryCard(events: List<OrderEvent>): View {
+    val rows = events.map { event ->
+        val actor = when (event.actorRole) {
+            "buyer" -> "Buyer"
+            "seller" -> "Seller"
+            else -> "System"
+        }
+        val statusText = when {
+            event.fromStatus.isNotBlank() && event.toStatus.isNotBlank() -> "${event.fromStatus.statusLabel()} -> ${event.toStatus.statusLabel()}"
+            event.toStatus.isNotBlank() -> event.toStatus.statusLabel()
+            else -> event.type.replace("_", " ")
+        }
+        "$actor - $statusText" to event.message.ifBlank { event.type.replace("_", " ") }
+    }
+    return sectionCard("Order History", rows)
 }
 
 internal fun MainActivity.timelineRow(label: String, complete: Boolean, current: Boolean): View {

@@ -2,7 +2,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/bg_login_shell"
+    android:background="@drawable/bg_seller_shell"
     android:orientation="vertical">
 
     <include layout="@layout/view_header_settings" />
@@ -10,7 +10,7 @@
     <TextView
         android:layout_width="match_parent"
         android:layout_height="82dp"
-        android:background="@drawable/bg_screen_card"
+        android:background="@android:color/white"
         android:gravity="center_vertical"
         android:paddingStart="20dp"
         android:paddingEnd="20dp"

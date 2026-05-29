@@ -51,11 +51,16 @@
                 android:id="@+id/product_detail_quantity_minus"
                 android:layout_width="46dp"
                 android:layout_height="42dp"
-                android:background="@drawable/bg_outline_button"
+                android:background="@drawable/bg_quantity_button"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
                 android:text="-"
                 android:textAllCaps="false"
                 android:textColor="@color/lazada_blue"
-                android:textSize="18sp"
+                android:textSize="22sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -72,11 +77,16 @@
                 android:id="@+id/product_detail_quantity_plus"
                 android:layout_width="46dp"
                 android:layout_height="42dp"
-                android:background="@drawable/bg_outline_button"
+                android:background="@drawable/bg_quantity_button"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
                 android:text="+"
                 android:textAllCaps="false"
                 android:textColor="@color/lazada_blue"
-                android:textSize="18sp"
+                android:textSize="22sp"
                 android:textStyle="bold" />
         </LinearLayout>
 

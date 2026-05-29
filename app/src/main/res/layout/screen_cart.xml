@@ -69,6 +69,18 @@
         android:paddingEnd="12dp"
         android:elevation="8dp">
 
+        <CheckBox
+            android:id="@+id/cart_select_all"
+            android:layout_width="wrap_content"
+            android:layout_height="48dp"
+            android:layout_marginEnd="10dp"
+            android:buttonTint="@color/lazada_pink"
+            android:gravity="center_vertical"
+            android:text="Select All"
+            android:textColor="@color/text_dark"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
