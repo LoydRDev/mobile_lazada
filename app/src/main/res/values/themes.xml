@@ -1,0 +1,13 @@
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- Base application theme. -->
+    <style name="Base.Theme.Mobile_lazada_ph" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/lazada_pink</item>
+        <item name="colorPrimaryVariant">@color/lazada_pink_dark</item>
+        <item name="colorSecondary">@color/lazada_orange</item>
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:navigationBarColor">@android:color/white</item>
+    </style>
+
+    <style name="Theme.Mobile_lazada_ph" parent="Base.Theme.Mobile_lazada_ph" />
+</resources>

@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "80237267069",
+    "project_id": "lazada-222ce",
+    "storage_bucket": "lazada-222ce.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:80237267069:android:5e8452b05cc6940af84914",
+        "android_client_info": {
+          "package_name": "com.example.mobile_lazada_ph"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDg8r0LZyPYba_dUytZEMHiLjG6gUNu7co"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/bg_login_shell">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
+        <include layout="@layout/view_header_settings" />
+        <EditText
+            android:id="@+id/address_recipient"
+            style="@style/AddressField"
+            android:hint="Recipient's Name *" />
+        <EditText
+            android:id="@+id/address_phone"
+            style="@style/AddressField"
+            android:hint="Phone Number *"
+            android:inputType="phone" />
+        <EditText
+            android:id="@+id/address_line"
+            style="@style/AddressField"
+            android:hint="Street/Building Name *" />
+        <EditText
+            android:id="@+id/address_city"
+            style="@style/AddressField"
+            android:hint="Region/City/District *" />
+        <EditText
+            android:id="@+id/address_category"
+            style="@style/AddressField"
+            android:hint="Category, e.g. HOME or OFFICE" />
+
+        <Space
+            android:layout_width="match_parent"
+            android:layout_height="42dp" />
+
+        <Button
+            android:id="@+id/address_save"
+            android:layout_width="match_parent"
+            android:layout_height="54dp"
+            android:layout_marginStart="24dp"
+            android:layout_marginEnd="24dp"
+            android:layout_marginBottom="20dp"
+            android:background="@drawable/bg_pink_button"
+            android:text="Save"
+            android:textAllCaps="false"
+            android:textColor="@android:color/white"
+            android:textSize="17sp" />
+    </LinearLayout>
+</ScrollView>

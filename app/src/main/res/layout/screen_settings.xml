@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/bg_login_shell">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
+        <include layout="@layout/view_header_settings" />
+
+        <TextView
+            android:id="@+id/settings_account_info"
+            style="@style/SettingsRow"
+            android:text="Account Information" />
+
+        <TextView
+            android:id="@+id/settings_payment"
+            style="@style/SettingsRow"
+            android:text="Payment Setting" />
+
+        <TextView
+            android:id="@+id/settings_address"
+            style="@style/SettingsRow"
+            android:text="Address Book" />
+
+        <TextView
+            style="@style/SettingsRowTall"
+            android:text="Messages&#10;Receive exclusive offers and personal updates" />
+
+        <TextView
+            style="@style/SettingsRowTall"
+            android:text="Country&#10;Philippines is your current country" />
+
+        <TextView style="@style/SettingsRow" android:text="Dark Mode" />
+        <TextView style="@style/SettingsRow" android:text="Account Security" />
+        <TextView style="@style/SettingsRow" android:text="Policies" />
+        <TextView style="@style/SettingsRow" android:text="Help" />
+        <TextView style="@style/SettingsRow" android:text="Feedback" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:paddingTop="24dp"
+            android:paddingBottom="8dp">
+
+            <Button
+                android:id="@+id/logout"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:background="@drawable/bg_outline_button"
+                android:text="Log Out"
+                android:textAllCaps="false"
+                android:textColor="#D61C1C"
+                android:textSize="16sp"
+                android:textStyle="bold"
+                android:drawableStart="@android:drawable/ic_lock_power_off"
+                android:drawableTint="#D61C1C"
+                android:drawablePadding="10dp" />
+        </LinearLayout>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="180dp"
+            android:gravity="center|bottom"
+            android:paddingBottom="30dp"
+            android:text="7.99.0 (5170)"
+            android:textColor="@color/text_muted"
+            android:textSize="18sp" />
+    </LinearLayout>
+</ScrollView>

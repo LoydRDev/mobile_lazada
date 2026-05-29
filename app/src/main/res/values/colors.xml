@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+
+    <!-- Lazada brand colors (real Lazada PH palette) -->
+    <color name="lazada_pink">#E84F88</color>
+    <color name="lazada_pink_dark">#B93A6A</color>
+    <color name="lazada_pink_light">#FFF3F7</color>
+    <color name="lazada_blue">#2D4778</color>
+    <color name="lazada_orange">#F28A4B</color>
+    <color name="lazada_orange_light">#FFF1E8</color>
+    <color name="lazada_green">#2AAE68</color>
+    <color name="lazada_red">#D85252</color>
+
+    <!-- Text colors -->
+    <color name="text_dark">#1A1C24</color>
+    <color name="text_medium">#4A4D5A</color>
+    <color name="text_muted">#8A8D9A</color>
+    <color name="text_hint">#B0B3BF</color>
+
+    <!-- Background / surface colors -->
+    <color name="screen_bg">#FFF9F6</color>
+    <color name="surface_white">#FFFFFF</color>
+    <color name="panel_gray">#F5F5F5</color>
+    <color name="line_soft">#F1E7EC</color>
+    <color name="line_medium">#E4D2DB</color>
+
+    <!-- Tag / badge colors -->
+    <color name="badge_sale">#E84F88</color>
+    <color name="badge_lazmall">#2D4778</color>
+    <color name="badge_free_ship">#00B14F</color>
+
+    <!-- Bottom nav -->
+    <color name="nav_item_color">#D94F82</color>
+    <color name="nav_item_inactive">#8A8D9A</color>
+
+    <!-- Promo / voucher -->
+    <color name="promo_bg">#FFF5F8</color>
+    <color name="promo_border">#EED3DF</color>
+    <color name="lazada_surface_warm">#FFFBF8</color>
+    <color name="lazada_surface_blue">#F3F7FF</color>
+</resources>

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="170dp"
+    android:layout_height="236dp"
+    android:layout_margin="6dp"
+    android:background="@android:color/white"
+    android:orientation="vertical">
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="120dp"
+        android:background="@drawable/bg_product_dark"
+        android:gravity="bottom|start"
+        android:padding="8dp"
+        android:text="TOP ITEM"
+        android:textColor="@android:color/white"
+        android:textStyle="bold" />
+
+    <TextView
+        style="@style/ProductTitle"
+        android:text="PRO COMBAT Running Shorts" />
+
+    <TextView
+        style="@style/ProductPrice"
+        android:text="P161.10" />
+
+    <TextView
+        style="@style/ProductMeta"
+        android:text="4.9 (189) 570 sold" />
+</LinearLayout>
